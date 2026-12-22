@@ -27,6 +27,8 @@ export interface FileNode {
   changes: number;
   /** Null when the contents were not read. */
   lines: number | null;
+  /** Day (YYYY-MM-DD) this path, or the one git says it was renamed from, first appeared. Bundled cities only: the API can't supply it cheaply. */
+  addedOn?: string;
   /** Top-level exported names, at most 40. Empty when not analysed. */
   exports: string[];
 }

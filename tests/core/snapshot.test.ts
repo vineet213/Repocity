@@ -10,6 +10,20 @@ describe('parseSnapshot', () => {
     expect(parseSnapshot(JSON.parse(JSON.stringify({ ...valid(), extra: 1 })))).toEqual(valid());
   });
 
+  it('accepts files with and without the day they were added', () => {
+    const dated = { ...valid(), files: [fileNode('a.ts', { addedOn: '2024-02-29' }), fileNode('b.ts')] };
+    expect(parseSnapshot(dated)).toEqual(dated);
+    expect(parseSnapshot(dated).files[1]).not.toHaveProperty('addedOn');
+  });
+
+  it.each(['2023-02-29', '2024-02-30', '2024-13-01', '2024-00-10', '2024-1-1', '24-01-01', '2024-01-01T00:00:00Z', '', null, 20240101])(
+    'rejects %j as the day a file was added',
+    (addedOn) => {
+      const snapshot = { ...valid(), files: [{ ...fileNode('a.ts'), addedOn }, fileNode('b.ts')] };
+      expect(() => parseSnapshot(snapshot)).toThrowError(expect.objectContaining({ code: 'bad-response', message: expect.stringContaining('files[0].addedOn') }));
+    },
+  );
+
   const broken: Record<string, (snapshot: ReturnType<typeof valid>) => unknown> = {
     'another schema version': (s) => ({ ...s, schemaVersion: 2 }),
     'a path that climbs out': (s) => ({ ...s, files: [fileNode('../a.ts')], edges: [] }),

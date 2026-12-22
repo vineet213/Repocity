@@ -17,6 +17,8 @@ export interface CityInput {
   /** Commits touching each path. */
   changes: ReadonlyMap<string, number>;
   commitsSampled: number;
+  /** Day (YYYY-MM-DD) each path first appeared, when the whole history is at hand. */
+  firstDays?: ReadonlyMap<string, string>;
 }
 
 export const MAX_SOURCE_BYTES = 300_000;
@@ -61,12 +63,14 @@ export function assembleCity(input: CityInput): CitySnapshot {
 
   const files = kept.map(({ path, size }): FileNode => {
     const source = skipped.has(path) ? undefined : sources.get(path);
+    const addedOn = input.firstDays?.get(path);
     return {
       path,
       size,
       language: languageOf(path),
       changes: input.changes.get(path) ?? 0,
       lines: source === undefined ? null : countLines(source),
+      ...(addedOn === undefined ? {} : { addedOn }),
       exports: exports.get(path) ?? [],
     };
   });

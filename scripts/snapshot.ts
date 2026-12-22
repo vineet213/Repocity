@@ -19,7 +19,7 @@ import type { CitySnapshot } from '../src/core/types.ts';
 const COMMIT_SAMPLE = 200;
 const MAX_GIT_OUTPUT = 256 * 1024 * 1024;
 /** Settings in the clone can name programs to run or servers to contact. These win over them. */
-const SAFE_CONFIG = ['-c', 'protocol.allow=never', '-c', 'core.fsmonitor=false'];
+const SAFE_CONFIG = ['-c', 'protocol.allow=never', '-c', 'core.fsmonitor=false', '-c', 'log.showRoot=true'];
 const SAFE_ENVIRONMENT = { GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' };
 /** Starts a commit in the log. Git paths never begin with a slash, so no file name can imitate it. */
 const COMMIT_MARK = '//';
@@ -68,8 +68,11 @@ async function listFiles(git: Git, commit: string): Promise<TreeFile[]> {
   });
 }
 
-async function countChanges(git: Git, commit: string): Promise<{ changes: Map<string, number>; commitsSampled: number }> {
-  const isShallow = (await git('rev-parse', '--is-shallow-repository')).toString().trim() === 'true';
+async function isShallowClone(git: Git): Promise<boolean> {
+  return (await git('rev-parse', '--is-shallow-repository')).toString().trim() === 'true';
+}
+
+async function countChanges(git: Git, commit: string, isShallow: boolean): Promise<{ changes: Map<string, number>; commitsSampled: number }> {
   const log = await git(
     'log', '--no-show-signature', '--no-merges', `--max-count=${COMMIT_SAMPLE}`, '--name-only', '-z', `--format=${COMMIT_MARK}%P`, commit,
   );
@@ -94,6 +97,52 @@ async function countChanges(git: Git, commit: string): Promise<{ changes: Map<st
   return { changes, commitsSampled };
 }
 
+/** Undefined for a time that has no four-digit year, which a commit can claim to be from. */
+function utcDay(seconds: string): string | undefined {
+  const date = new Date(Number(seconds) * 1000);
+  const day = Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+  return /^\d{4}-/.test(day) ? day : undefined;
+}
+
+/**
+ * The day each path first appeared, from the whole history. One rule covers every case: a path
+ * gets the earliest author date, in UTC, among the commits that added it. A rename that git
+ * detects passes on the date of the old path, so moving a folder does not make its files new.
+ * A path that was deleted and added again keeps its first date.
+ */
+async function readFirstDays(git: Git, commit: string): Promise<Map<string, string>> {
+  // Parents come first, so an old path has its date before a rename asks for it. --cc shows merges
+  // only for files that match no parent, such as one added while resolving a conflict.
+  const records = splitRecords(await git(
+    'log', '--no-show-signature', '--topo-order', '--reverse', '--cc', '--name-status', '--find-renames', '-z', `--format=${COMMIT_MARK}%at`, commit,
+  ));
+  const firstDays = new Map<string, string>();
+  const record = (path: string, day: string | undefined): void => {
+    const known = firstDays.get(path);
+    if (day !== undefined && (known === undefined || day < known)) firstDays.set(path, day);
+  };
+  let day: string | undefined;
+  for (let index = 0; index < records.length;) {
+    const field = (offset: number): string => decodeRecord(records[index + offset] ?? Buffer.alloc(0)).path;
+    const status = field(0).trimStart();
+    if (status === '') {
+      // Between a commit and its files git writes a line break, or for a merge an empty record.
+      index += 1;
+    } else if (status.startsWith(COMMIT_MARK)) {
+      day = utcDay(status.slice(COMMIT_MARK.length));
+      index += 1;
+    } else if (/^[RC]\d+$/.test(status)) {
+      record(field(2), status.startsWith('R') ? firstDays.get(field(1)) ?? day : day);
+      index += 3;
+    } else {
+      // A merge has one letter per parent.
+      if (/^A+$/.test(status)) record(field(1), day);
+      index += 2;
+    }
+  }
+  return firstDays;
+}
+
 function readDescription(sources: ReadonlyMap<string, string>, pyproject: string | null): string | null {
   const manifest = parseJson(sources.get('package.json') ?? '');
   if (isObject(manifest) && typeof manifest['description'] === 'string') return manifest['description'].slice(0, 1000);
@@ -113,7 +162,8 @@ async function buildSnapshot(clonePath: string, owner: string, name: string): Pr
   const git = openClone(clonePath);
   const commitSha = (await git('rev-parse', '--verify', 'HEAD^{commit}')).toString().trim();
   const entries = await listFiles(git, commitSha);
-  const { changes, commitsSampled } = await countChanges(git, commitSha);
+  const isShallow = await isShallowClone(git);
+  const { changes, commitsSampled } = await countChanges(git, commitSha, isShallow);
 
   /** Null for binary files. TextDecoder also drops a byte order mark, as it does on the site. */
   const read = async ({ blob }: TreeFile): Promise<string | null> => {
@@ -145,6 +195,8 @@ async function buildSnapshot(clonePath: string, owner: string, name: string): Pr
     sources,
     changes,
     commitsSampled,
+    // A shallow clone would date every older file to the day the clone begins.
+    ...(isShallow ? {} : { firstDays: await readFirstDays(git, commitSha) }),
   });
 }
 

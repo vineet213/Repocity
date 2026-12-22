@@ -32,6 +32,14 @@ function repoPath(value: unknown, where: string): string {
   return typeof value === 'string' && isRepoPath(value) ? value : fail(where);
 }
 
+/** A date that exists: Date.parse alone accepts 30 February in some engines and moves it to March. */
+function calendarDay(value: unknown, where: string): string {
+  const day = text(value, 10, where);
+  const date = new Date(`${day}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime()) || !date.toISOString().startsWith(day)) fail(where);
+  return day;
+}
+
 function readMeta(value: unknown): RepoMeta {
   const meta = object(value, 'meta');
   const ref = { owner: text(meta['owner'], 39, 'meta.owner'), name: text(meta['name'], 100, 'meta.name') };
@@ -62,6 +70,7 @@ function readFile(value: unknown, index: number): FileNode {
     language: text(file['language'], 40, `${where}.language`),
     changes: count(file['changes'], `${where}.changes`),
     lines: file['lines'] === null ? null : count(file['lines'], `${where}.lines`),
+    ...(file['addedOn'] === undefined ? {} : { addedOn: calendarDay(file['addedOn'], `${where}.addedOn`) }),
     exports: list(file['exports'], MAX_EXPORTS, `${where}.exports`).map((name) => text(name, 100, `${where}.exports`)),
   };
 }

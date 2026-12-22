@@ -16,32 +16,34 @@ let created = 0;
 beforeAll(() => { workspace = mkdtempSync(join(tmpdir(), 'repocity-')); });
 afterAll(() => { rmSync(workspace, { recursive: true, force: true }); });
 
-interface TestRepo { path: string; git: (...args: string[]) => string; commit: (files: Record<string, string>) => void }
+interface TestRepo { path: string; git: (...args: string[]) => string; commit: (files: Record<string, string>, date?: string) => void }
 
 function openRepo(path: string): TestRepo {
   const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false'];
-  const git = (...args: string[]): string => execFileSync('git', ['-C', path, ...identity, ...args], { encoding: 'utf8', stdio: 'pipe' });
+  const runGit = (args: string[], env: NodeJS.ProcessEnv = process.env): string =>
+    execFileSync('git', ['-C', path, ...identity, ...args], { encoding: 'utf8', stdio: 'pipe', env });
+  const git = (...args: string[]): string => runGit(args);
   return {
     path,
     git,
-    commit(files) {
+    commit(files, date = '2020-01-01T12:00:00Z') {
       for (const [name, content] of Object.entries(files)) {
         mkdirSync(dirname(join(path, name)), { recursive: true });
         writeFileSync(join(path, name), content);
       }
       git('add', '.');
-      git('commit', '-qm', 'Change');
+      runGit(['commit', '-qm', 'Change'], { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: '2025-05-05T12:00:00Z' });
     },
   };
 }
 
-function createRepo(files: Record<string, string>): TestRepo {
+function createRepo(files: Record<string, string>, date?: string): TestRepo {
   created += 1;
   const path = join(workspace, `repo${created}`);
   mkdirSync(path);
   const repo = openRepo(path);
   repo.git('init', '-q', '-b', 'trunk');
-  repo.commit(files);
+  repo.commit(files, date);
   return repo;
 }
 
@@ -51,6 +53,7 @@ async function snapshot({ path }: TestRepo): Promise<CitySnapshot> {
   return parseSnapshot(JSON.parse(readFileSync(output, 'utf8')));
 }
 
+const daysOf = (city: CitySnapshot) => Object.fromEntries(city.files.map(({ path, addedOn }) => [path, addedOn]));
 const changesOf = (city: CitySnapshot) => Object.fromEntries(city.files.map(({ path, changes }) => [path, changes]));
 
 /** A program that leaves a file behind when something runs it. */
@@ -87,6 +90,43 @@ describe('snapshot script', { timeout: 30_000 }, () => {
     const city = await snapshot(openRepo(path));
     expect(changesOf(city)).toEqual({ 'a.ts': 1, 'b.ts': 0 });
     expect(city.coverage.commitsSampled).toBe(1);
+    expect(city.files.some((file) => 'addedOn' in file)).toBe(false);
+  });
+
+  it('dates a file by the author date in UTC, not by the committer or the time zone', async () => {
+    const repo = createRepo({ 'a.ts': 'a' }, '2020-03-01T23:30:00-05:00');
+    repo.commit({ 'a.ts': 'changed', 'b.ts': 'b' }, '2021-06-01T00:30:00+09:00');
+    expect(daysOf(await snapshot(repo))).toEqual({ 'a.ts': '2020-03-02', 'b.ts': '2021-05-31' });
+  });
+
+  it('keeps the first date through renames, also when the file changes on the way', async () => {
+    const lines = Array.from({ length: 20 }, (_, index) => `export const v${index} = ${index}\n`).join('');
+    const repo = createRepo({ 'old.ts': lines }, '2020-01-01T12:00:00Z');
+    repo.git('mv', 'old.ts', 'middle.ts');
+    repo.commit({ 'middle.ts': `${lines}export const more = 1\n` }, '2021-01-01T12:00:00Z');
+    mkdirSync(join(repo.path, 'src'));
+    repo.git('mv', 'middle.ts', 'src/new.ts');
+    repo.commit({ 'other.ts': 'unrelated' }, '2022-01-01T12:00:00Z');
+    expect(daysOf(await snapshot(repo))).toEqual({ 'src/new.ts': '2020-01-01', 'other.ts': '2022-01-01' });
+  });
+
+  it('gives a file that was deleted and added again its first date', async () => {
+    const repo = createRepo({ 'a.ts': 'first', 'b.ts': 'b' }, '2020-01-01T12:00:00Z');
+    repo.git('rm', '-q', 'a.ts');
+    repo.commit({ 'b.ts': 'b2' }, '2021-01-01T12:00:00Z');
+    repo.commit({ 'a.ts': 'something else' }, '2022-01-01T12:00:00Z');
+    expect(daysOf(await snapshot(repo))).toEqual({ 'a.ts': '2020-01-01', 'b.ts': '2020-01-01' });
+  });
+
+  it('dates files from side branches and files added by the merge itself', async () => {
+    const repo = createRepo({ 'a.ts': 'a' }, '2020-01-01T12:00:00Z');
+    repo.git('checkout', '-qb', 'side');
+    repo.commit({ 'side.ts': 'side' }, '2020-02-01T12:00:00Z');
+    repo.git('checkout', '-q', 'trunk');
+    repo.commit({ 'main.ts': 'main' }, '2020-03-01T12:00:00Z');
+    repo.git('merge', '-q', '--no-commit', '--no-ff', 'side');
+    repo.commit({ 'merge.ts': 'merge' }, '2020-04-01T12:00:00Z');
+    expect(daysOf(await snapshot(repo))).toEqual({ 'a.ts': '2020-01-01', 'side.ts': '2020-02-01', 'main.ts': '2020-03-01', 'merge.ts': '2020-04-01' });
   });
 
   it('works on a detached HEAD', async () => {
