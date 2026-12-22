@@ -41,7 +41,7 @@ export function LoadingScreen() {
 
 function Screen({ shown: { request, progress }, isLeaving, isReady }: { shown: Shown; isLeaving: boolean; isReady: boolean }) {
   const screen = useRef<HTMLElement>(null);
-  useReturnFocus(screen);
+  useReturnFocus(screen, isLeaving);
   const isSlow = useIsSlow(progress);
   const { target } = request;
   const stage = progress && STAGES[progress.stage];
