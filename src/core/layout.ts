@@ -10,7 +10,8 @@ export const MAX_CITY_FILES = 2500;
  */
 const MAX_DISTRICTS = 2 * MAX_CITY_FILES;
 
-const CITY_SIZE = 100;
+const MAX_CITY_SIZE = 100;
+const MIN_CITY_SIZE = 40;
 const STREET = 1.1;
 const MAX_FOOTPRINT = 12;
 const MAX_ASPECT = 1.8;
@@ -38,6 +39,11 @@ export function selectCityFiles<T extends { path: string; size: number }>(files:
     .slice(0, limit)
     .map(({ file }) => file)
     .sort(byPath);
+}
+
+/** A handful of files gets a small island instead of a wide empty one. */
+function citySize(fileCount: number): number {
+  return Math.min(MAX_CITY_SIZE, Math.max(MIN_CITY_SIZE, 8 + 13 * Math.sqrt(fileCount)));
 }
 
 function lotWeight(size: number): number {
@@ -179,9 +185,10 @@ export function layoutCity(files: readonly FileNode[]): CityLayout {
     });
   };
 
-  const half = CITY_SIZE / 2;
+  const size = citySize(files.length);
+  const half = size / 2;
   const root = buildTree(files);
   if (countFolders(root) > MAX_DISTRICTS) collapseChains(root);
-  placeFolder(root, { x: -half, z: -half, width: CITY_SIZE, depth: CITY_SIZE }, 0);
-  return { buildings, districts, width: CITY_SIZE, depth: CITY_SIZE };
+  placeFolder(root, { x: -half, z: -half, width: size, depth: size }, 0);
+  return { buildings, districts, width: size, depth: size };
 }

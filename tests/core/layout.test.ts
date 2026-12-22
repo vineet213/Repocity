@@ -95,6 +95,13 @@ describe('layoutCity', () => {
     expect(buildings.toSorted((a, b) => b.height - a.height)[0]?.path).toBe('main.ts');
   });
 
+  it('gives a small repository a smaller island, without shrinking larger ones', () => {
+    const sideFor = (count: number): number => layoutCity(randomTree(3, count)).width;
+    expect(sideFor(5)).toBeLessThan(sideFor(20));
+    expect(sideFor(20)).toBeLessThan(sideFor(200));
+    expect(sideFor(200)).toBe(sideFor(2000));
+  });
+
   it('records nesting level and file count for each district', () => {
     const { districts } = layoutCity([fileNode('a/b/x.ts'), fileNode('a/y.ts'), fileNode('z.ts')]);
     expect(districts.map(({ path, level, fileCount }) => [path, level, fileCount])).toEqual([['', 0, 3], ['a', 1, 2], ['a/b', 2, 1]]);

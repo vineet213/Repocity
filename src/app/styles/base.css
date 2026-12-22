@@ -425,6 +425,9 @@ meter::-moz-meter-bar { background: var(--link); }
     font-size: var(--text-s);
   }
   .key-card details[open] { display: grid; gap: var(--space-2); }
+  .key-card .introduction { width: auto; border-radius: 0; box-shadow: none; }
+  .key-card .introduction p { padding: 0; font-weight: var(--weight-strong); }
+  .key-card .introduction .icon-button { margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) 0 0; }
   .key-card { max-height: calc(100% - 300px); overflow-y: auto; }
   .zoom { bottom: var(--space-4); right: var(--space-4); }
   .app:not([data-panel='none'], [data-panel='replay']) .zoom { right: calc(var(--panel) + var(--space-4)); }

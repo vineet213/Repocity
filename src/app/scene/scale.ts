@@ -2,7 +2,7 @@ import { Box3, Vector3 } from 'three';
 import type { Building } from '../../core/types.ts';
 import type { CityModel } from '../state/cityModel.ts';
 
-/** The core lays every city out on 100 by 100 units, whatever the repository's size. All scene sizes assume that. */
+/** The core lays cities out on 40 to 100 units a side, 100 from about 50 files up. */
 export const BOARD = { margin: 6, thickness: 3.4, bevel: 0.3, corner: 7 };
 export const WATER_LEVEL = -2.8;
 const SLAB_STEP = 0.55;

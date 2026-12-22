@@ -38,6 +38,8 @@ export function App() {
   useDocumentTitle();
   useThemeColor();
 
+  const introduction = city && !pull && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />;
+
   return (
     <div className="app" data-panel={panel ?? 'none'} data-load={loadStatus}>
       <header className="bar">
@@ -55,10 +57,10 @@ export function App() {
         <Stage city={city} />
         <div className="left-column">
           {city && <NamePlate city={city} pull={pull} />}
-          {city && !pull && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />}
+          {!isWide && introduction}
           <LoadStatus />
         </div>
-        {city && <aside className="key-card" data-covers-signs aria-label="Map key"><MapKeyCard city={city} pull={pull} /></aside>}
+        {city && <aside className="key-card" data-covers-signs aria-label="Map key">{isWide && introduction}<MapKeyCard city={city} pull={pull} /></aside>}
         {city && !isWide && (
           <div className="corner-card" data-covers-signs>
             <TimeDial />
