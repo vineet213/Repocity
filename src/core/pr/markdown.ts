@@ -1,3 +1,89 @@
-import type { PrReport, PullRequest } from '../types.ts';
+import { plural } from '../text.ts';
+import type { PrReport, PrSignal, PullRequest } from '../types.ts';
+import { inlineCode, plainText } from './escape.ts';
+
+/** First line of every report. The Action uses it to find the comment to update. */
+export const REPORT_MARKER = '<!-- repocity-report -->';
+
+/** GitHub rejects comments over 65,536 characters. The gap leaves room for a caller to add a notice. */
+export const MAX_REPORT_CHARS = 60_000;
+const MAX_IMPACTED_LISTED = 100;
+const MAX_EVIDENCE_LISTED = 5;
+const MAX_NOTES = 5;
+
+const LEVEL_ORDER = { warn: 0, note: 1, ok: 2 } as const;
+const LEVEL_LABEL = { warn: 'Check', note: 'Note', ok: 'OK' } as const;
+
+function resultLine(report: PrReport): string {
+  const checks = report.signals.filter(({ level }) => level === 'warn').length;
+  const notes = report.signals.filter(({ level }) => level === 'note').length;
+  const parts = [checks > 0 ? plural(checks, 'thing to check', 'things to check') : '', notes > 0 ? plural(notes, 'note') : '']
+    .filter((part) => part !== '');
+  return `**RepoCity:** ${parts.length > 0 ? parts.join(', ') : 'nothing needs attention'}`;
+}
+
+function impactSummary({ impacted, impactKnown }: PrReport): string {
+  if (!impactKnown) return 'Impact on other files is unknown: no dependency map was available.';
+  if (impacted.length === 0) return 'No other file was found that depends on them.';
+  return `${plural(impacted.length, 'other file depends', 'other files depend')} on them, directly or indirectly.`;
+}
+
+function changeLine(pr: PullRequest, report: PrReport): string {
+  const files = `${pr.filesTruncated ? 'at least ' : ''}${plural(report.changed.length, 'file')}`;
+  return `${inlineCode(pr.title)} changes ${files}. ${impactSummary(report)}`;
+}
+
+function attentionItem({ id, level, title, detail, evidence }: PrSignal): string {
+  // A missing description concerns the whole change, so listing files next to it adds nothing.
+  const listed = id === 'description' ? '' : evidence.slice(0, MAX_EVIDENCE_LISTED).map(inlineCode).join(', ');
+  const paths = listed === '' ? '' : `\n  ${listed}`;
+  return `- **${LEVEL_LABEL[level]}: ${plainText(title)}.** ${plainText(detail)}${paths}`;
+}
+
+function details(summary: string, lines: readonly string[]): string {
+  return `<details><summary>${summary}</summary>\n\n${lines.join('\n')}\n\n</details>`;
+}
+
+function impactedSection(impacted: PrReport['impacted'], budget: number): string {
+  const lines: string[] = [];
+  let used = 0;
+  for (const { path, distance } of impacted.slice(0, MAX_IMPACTED_LISTED)) {
+    const line = `- ${inlineCode(path)} ${distance === 1 ? 'direct' : `${distance} steps away`}`;
+    if (used + line.length + 1 > budget) break;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  const hidden = impacted.length - lines.length;
+  if (hidden > 0) lines.push(`- and ${hidden.toLocaleString('en-US')} more`);
+  return details(`Impacted files (${impacted.length.toLocaleString('en-US')})`, lines);
+}
+
+export interface RenderOptions {
+  /** Plain sentences about how the report was made, such as incomplete coverage. */
+  notes?: readonly string[];
+}
+
 /** Comment body. All PR-supplied text is escaped. */
-export function renderReportMarkdown(_pr: PullRequest, _report: PrReport): string { throw new Error('not implemented'); }
+export function renderReportMarkdown(pr: PullRequest, report: PrReport, options: RenderOptions = {}): string {
+  const ordered = [...report.signals].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+  const attention = ordered.filter(({ level }) => level !== 'ok');
+  const passed = ordered.filter(({ level }) => level === 'ok');
+  const notes = [...(options.notes ?? [])];
+  if (report.impactKnown && report.changed.some(({ status, previousPath }) => status === 'renamed' && previousPath === undefined)) {
+    notes.push('GitHub did not give the old path of every renamed file, so files that import those are not listed as impacted.');
+  }
+
+  const before = [REPORT_MARKER, resultLine(report), changeLine(pr, report)];
+  if (attention.length > 0) before.push(attention.map(attentionItem).join('\n'));
+  const after: string[] = [];
+  if (passed.length > 0) {
+    after.push(details(`Other checks (${passed.length})`, passed.map(({ title, detail }) => `- ${plainText(title)}: ${plainText(detail)}`)));
+  }
+  const footer = ['Based on file paths, line counts, the title and the description. Signals are about the change and can be wrong.', ...notes.slice(0, MAX_NOTES).map(plainText)];
+  after.push(`<sub>${footer.join(' ')}</sub>`);
+
+  const fixedLength = [...before, ...after].join('\n\n').length;
+  // 200 covers the section's own markup and separators.
+  const impacted = report.impacted.length > 0 ? [impactedSection(report.impacted, MAX_REPORT_CHARS - fixedLength - 200)] : [];
+  return [...before, ...impacted, ...after].join('\n\n') + '\n';
+}

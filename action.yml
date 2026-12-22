@@ -1,0 +1,24 @@
+name: RepoCity pull request report
+description: Comments on what a pull request touches, which files depend on it, and what may need a closer look. Never checks out or runs pull request code.
+author: RepoCity contributors
+branding:
+  icon: map
+  color: blue
+inputs:
+  github-token:
+    description: Token used to read the pull request and write the comment. Needs contents read and pull-requests write. Keep the default, or use a personal token. With a custom GitHub App token, RepoCity cannot recognise its earlier comment and adds a new one on each run.
+    default: ${{ github.token }}
+  comment:
+    description: Set to "false" to write only the job summary.
+    default: 'true'
+  fail-on:
+    description: Set to "warn" to fail the job when the report contains a warning. "none" never fails because of findings.
+    default: none
+outputs:
+  warnings:
+    description: Number of warnings in the report.
+  report:
+    description: The report as Markdown. It quotes text from the pull request, so pass it to scripts through an environment variable.
+runs:
+  using: node24
+  main: action/dist/index.mjs

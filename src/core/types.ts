@@ -91,7 +91,11 @@ export interface TourStop {
 }
 
 export type PullFileStatus = 'added' | 'modified' | 'removed' | 'renamed' | 'other';
-export interface PullFile { path: string; status: PullFileStatus; additions: number; deletions: number }
+export interface PullFile {
+  path: string; status: PullFileStatus; additions: number; deletions: number;
+  /** For renames: the old path, which is the one the base branch's dependency graph knows. */
+  previousPath?: string;
+}
 export interface PullRequest {
   number: number; title: string; body: string; author: string; draft: boolean;
   url: string; files: PullFile[];
