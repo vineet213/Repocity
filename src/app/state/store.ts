@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { ParsedInput } from '../../core/parseInput.ts';
 import { buildTour } from '../../core/tour.ts';
 import type { LoadProgress, TourStop } from '../../core/types.ts';
+import { rememberWelcome, wasWelcomed } from '../lib/firstVisit.ts';
 import type { BundledCity } from '../lib/snapshots.ts';
 import type { CityModel, PullModel } from './cityModel.ts';
 
@@ -41,13 +42,15 @@ interface AppState {
   pull: PullModel | null;
   selected: string | null;
   hovered: string | null;
-  /** False until the visitor has opened something or closed the introduction. */
+  /** False until the visitor, now or on an earlier visit, has opened something or closed the introduction. */
   isIntroduced: boolean;
   panel: PanelId | null;
   tour: { stops: TourStop[]; index: number } | null;
   /** Most recent last. Only used while a file is open. */
   trail: readonly Place[];
   query: string;
+  /** Words for the search box to look up, handed over from elsewhere. */
+  searchFor: string | null;
   insets: Insets;
   view: ViewCommand;
   /** Held here only. Never persisted, logged or put in a URL. */
@@ -72,11 +75,12 @@ export const useApp = create<AppState>()((set, get) => ({
   pull: null,
   selected: null,
   hovered: null,
-  isIntroduced: false,
+  isIntroduced: wasWelcomed(),
   panel: null,
   tour: null,
   trail: [],
   query: '',
+  searchFor: null,
   insets: { right: 0, bottom: 0 },
   view: { sequence: 0, move: 'home' },
   githubToken: '',
@@ -131,3 +135,5 @@ export const useApp = create<AppState>()((set, get) => ({
 
   moveView: (move) => set({ view: { sequence: get().view.sequence + 1, move } }),
 }));
+
+useApp.subscribe(({ isIntroduced }, previous) => { if (isIntroduced && !previous.isIntroduced) rememberWelcome(); });

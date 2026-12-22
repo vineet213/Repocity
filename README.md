@@ -82,7 +82,7 @@ RepoCity reads imports with its own small parsers. On the five built-in reposito
 - A GitHub token is optional. It stays in memory, goes only to `api.github.com`, and is gone when you reload.
 - AI explanations are optional and off by default. If you add your own Anthropic key, one file is sent to Anthropic each time you press the button, and never otherwise.
 - Repository content is untrusted, so it is shown as text and never run. The site ships a strict Content Security Policy.
-- There is no tracking and no server. Your last three searches, the time of day and recently opened cities are kept in your browser only.
+- There is no tracking and no server. Your last three searches, the time of day, recently opened cities and whether you have seen the welcome are kept in your browser only.
 
 ## Limits
 

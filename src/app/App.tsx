@@ -9,6 +9,7 @@ import { useTime } from './state/timeOfDay.ts';
 import { AddressForm } from './ui/AddressForm.tsx';
 import { SettingsButton, Tools, ZoomControls } from './ui/Controls.tsx';
 import { FilePanel } from './ui/FilePanel.tsx';
+import { Welcome } from './ui/Welcome.tsx';
 import { Introduction } from './ui/Introduction.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { LoadAnnouncement, LoadStatus } from './ui/LoadStatus.tsx';
@@ -39,7 +40,10 @@ export function App() {
   useDocumentTitle();
   useThemeColor();
 
-  const introduction = city && !pull && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />;
+  const isNew = city !== null && !pull && canUseWebGl && !isIntroduced && loadStatus === 'idle';
+  // A shared link leads straight to its city, with a short note instead of the welcome.
+  const isStartPage = /^#?\/?$/.test(window.location.hash);
+  const introduction = isNew && !isStartPage && <Introduction city={city} />;
 
   return (
     <div className="app" data-panel={panel ?? 'none'} data-load={loadStatus}>
@@ -71,6 +75,7 @@ export function App() {
         )}
         {city && <ZoomControls />}
         <OpenPanel timeline={timeline} />
+        {isNew && isStartPage && <Welcome canReplay={timeline !== null} />}
       </main>
     </div>
   );

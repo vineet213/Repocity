@@ -359,6 +359,35 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
 .status-failed h2 { color: var(--alert); }
 .status-target { font-family: var(--font-mono); font-size: var(--text-s); overflow-wrap: anywhere; }
 
+.welcome {
+  width: min(480px, calc(100vw - 2 * var(--space-3)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+  border-top: var(--space-2) solid var(--sign);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  animation: cover-in 300ms var(--ease) 500ms backwards;
+}
+.welcome::backdrop { background: rgb(8 30 34 / 0.35); animation: cover-in 300ms var(--ease) 500ms backwards; }
+.welcome-content { display: grid; gap: var(--space-4); padding: var(--space-5); }
+.welcome h2 { font-size: var(--text-xl); font-weight: var(--weight-sign); line-height: var(--leading-tight); }
+.welcome form { display: grid; gap: var(--space-2); }
+.welcome label { font-weight: var(--weight-strong); }
+.welcome .field-row input { flex: 1; min-width: 0; }
+.welcome .field-row .button { flex: none; }
+@media (min-width: 900px) {
+  /* Leaves the city in view. */
+  .welcome { margin-left: 5vw; }
+}
+.welcome .button-pair { align-items: center; column-gap: var(--space-3); }
+.welcome h2:focus { outline: none; }
+.welcome-or { padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); color: var(--ink-soft); }
+
 /* Above the cards, below the bar, so another repository can still be typed. */
 .loading-screen {
   position: absolute;
@@ -391,7 +420,7 @@ meter::-webkit-meter-optimum-value { background: var(--link); }
 meter::-moz-meter-bar { background: var(--link); }
 
 @media (prefers-reduced-motion: reduce) {
-  .loading-screen, .loading-screen-leaving, .skyline-building { animation: none; transition: none; }
+  .loading-screen, .loading-screen-leaving, .skyline-building, .welcome, .welcome::backdrop { animation: none; transition: none; }
 }
 
 /* Without a drawing there is nothing to zoom and no colours to explain. */

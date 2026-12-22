@@ -19,6 +19,10 @@ async function openCity(page: Page, hash = ''): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
+// Most tests are about people who have been here before.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('repocity-welcomed', '1')));
+const arriveForTheFirstTime = (page: Page) => page.addInitScript(() => localStorage.removeItem('repocity-welcomed'));
+
 const announcement = (page: Page) => page.getByRole('status').filter({ hasText: /is ready/ });
 
 async function selectFile(page: Page, query: string): Promise<void> {
@@ -230,7 +234,7 @@ test('follows the system until an hour is chosen, then remembers it', async ({ p
   await expect(hour).toHaveAttribute('aria-valuetext', 'Early morning');
   await page.reload();
   await expect(hour).toHaveAttribute('aria-valuetext', 'Early morning');
-  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['repocity-time']);
+  expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(['repocity-time', 'repocity-welcomed']);
 });
 
 test('replays the history of a bundled city', async ({ page }) => {
@@ -430,7 +434,8 @@ test('tells a GitHub outage from a missing connection', async ({ page }) => {
 });
 
 test('introduces itself until something is opened', async ({ page }) => {
-  await openCity(page);
+  await arriveForTheFirstTime(page);
+  await openCity(page, '#/pallets/flask');
   const introduction = page.getByText(/^Each building is a file\. Redder means it changed more often\. (?:Click|Tap) one, or open your own repository\.$/);
   await expect(introduction).toBeVisible();
   await page.getByRole('button', { name: 'Give me a tour' }).click();
@@ -734,4 +739,31 @@ test('opens a repository again after a reload without asking GitHub', async ({ p
   expect(github.length).toBe(asked);
   await page.getByRole('button', { name: 'Find a file' }).click();
   await expect(page.getByRole('option').first()).toBeVisible();
+});
+
+test('welcomes a first visit, and leads to the visitor’s own repositories', async ({ page }) => {
+  await arriveForTheFirstTime(page);
+  await openCity(page);
+  const welcome = page.getByRole('dialog', { name: 'See any codebase as a city' });
+  await expect(welcome).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('.welcome').analyze()).violations).toEqual([]);
+  await page.route('https://api.github.com/search/**', (route) => route.fulfill({
+    json: { items: ['app', 'site', 'notes'].map((name) => ({ name, owner: { login: 'octocat' }, description: null, stargazers_count: 0 })) },
+  }));
+  await welcome.getByLabel('Start with your own code').fill('octocat');
+  await welcome.getByRole('button', { name: 'Find my repos' }).click();
+  await expect(welcome).toHaveCount(0);
+  await expect(page.getByRole('option')).toHaveCount(3);
+  expect(await page.evaluate(() => localStorage.getItem('repocity-welcomed'))).toBe('1');
+});
+
+test('starts the tour from the welcome, and does not greet people who follow a link', async ({ page }) => {
+  await arriveForTheFirstTime(page);
+  await openCity(page, '#/pallets/flask');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('about:blank');
+  await openCity(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Take the tour' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText(/^Stop 1 of/)).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { clearRecent, readRecent } from '../lib/recent.ts';
 import { parseAddress } from '../lib/route.ts';
 import { useIsWide } from '../lib/useMediaQuery.ts';
 import { openAddress } from '../state/loader.ts';
+import { useApp } from '../state/store.ts';
 import { useRepositorySearch, type SearchState } from './useRepositorySearch.ts';
 
 interface Choice { owner: string; name: string; description?: string | null; stars?: number }
@@ -18,6 +19,8 @@ export function AddressForm() {
   const [picked, setPicked] = useState<number | null>(null);
   const [recent, setRecent] = useState(readRecent);
   const form = useRef<HTMLFormElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const searchFor = useApp((state) => state.searchFor);
   const id = useId();
   const isWide = useIsWide();
   const search = useRepositorySearch(text);
@@ -34,6 +37,15 @@ export function AddressForm() {
     window.addEventListener('pointerdown', closeOutside);
     return () => window.removeEventListener('pointerdown', closeOutside);
   }, []);
+
+  useEffect(() => {
+    if (searchFor === null) return;
+    setText(searchFor);
+    setPicked(null);
+    input.current?.focus();
+    setIsOpen(true);
+    useApp.setState({ searchFor: null });
+  }, [searchFor]);
 
   const open = (address: string): void => {
     const opened = openAddress(address);
@@ -67,6 +79,7 @@ export function AddressForm() {
     <form ref={form} className="address" onSubmit={submit} role="search" aria-label="Open a repository" onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setIsOpen(false); }}>
       <label className="visually-hidden" htmlFor={id}>Search GitHub, or enter owner/name or a GitHub URL</label>
       <input
+        ref={input}
         id={id}
         type="text"
         role="combobox"
