@@ -55,7 +55,7 @@ export function App() {
         <Stage city={city} />
         <div className="left-column">
           {city && <NamePlate city={city} pull={pull} />}
-          {city && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />}
+          {city && !pull && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />}
           <LoadStatus />
         </div>
         {city && <aside className="key-card" data-covers-signs aria-label="Map key"><MapKeyCard city={city} pull={pull} /></aside>}

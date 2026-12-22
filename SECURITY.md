@@ -32,7 +32,9 @@ This optional input adds one link to the report. Only a plain https address is a
 
 Pull requests from forks get a read-only token under `pull_request`. The report then goes to the job summary instead of a comment.
 
-`pull_request_target` gives the job a token that can comment, and it also gives access to secrets. **It is safe with RepoCity only because no pull request code is checked out or run.** If you use this event:
+GitHub [blocks `pull_request_target` by default](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) in public repositories, and we recommend `pull_request` unless you need comments on pull requests from forks.
+
+`pull_request_target` gives the job a token that can comment, and it also gives access to secrets. **It is safe with RepoCity only because no pull request code is checked out or run.** If you allow this event in your repository's Actions policy:
 
 - Do not check out the pull request (`ref: ${{ github.event.pull_request.head.sha }}` or similar) in the same job.
 - Do not add steps that install dependencies, build or test the change. Put those in a separate `pull_request` workflow.

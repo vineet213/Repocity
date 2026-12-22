@@ -1,8 +1,7 @@
 name: RepoCity
-# pull_request_target gives fork pull requests a token that can comment. It is safe here only
-# because the checkout below is the base repository. Never add a "ref" for the pull request.
+# The checkout below is pinned to the base commit, so the Action that runs is never the pull request's copy.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions: {}
@@ -21,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - uses: ./
         with:
