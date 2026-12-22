@@ -320,7 +320,7 @@ test('keeps signs inside the picture and off each other', async ({ page }) => {
   const viewport = page.viewportSize();
   expect(boxes.length).toBeGreaterThan(1);
   // The name plate and the introduction must stay inside too, however many cities are listed.
-  for (const card of await page.locator('.left-column > *').all()) {
+  for (const card of await page.locator('.left-column > *, .name-plate').all()) {
     const box = await card.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((viewport?.width ?? 0) - 12);
   }
