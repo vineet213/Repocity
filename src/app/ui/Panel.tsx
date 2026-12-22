@@ -14,12 +14,15 @@ interface PanelProps {
   /** For panels that focus one of their own fields. */
   keepsFocus?: boolean;
   tall?: boolean;
+  /** Keeps its height whatever it holds, so the buttons in the footer stay under the pointer. */
+  steady?: boolean;
+  back?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }
 
 /** Docked at the right on wide screens, a bottom sheet on narrow ones. */
-export function Panel({ title, prefix, subject, keepsFocus = false, tall = false, footer, children }: PanelProps) {
+export function Panel({ title, prefix, subject, keepsFocus = false, tall = false, steady = false, back, footer, children }: PanelProps) {
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -29,7 +32,8 @@ export function Panel({ title, prefix, subject, keepsFocus = false, tall = false
 
   useEffect(() => {
     body.current?.scrollTo(0, 0);
-    if (!keepsFocus) heading.current?.focus({ preventScroll: true });
+    const isUsingFooter = panel.current?.querySelector('.panel-footer')?.contains(document.activeElement);
+    if (!keepsFocus && !isUsingFooter) heading.current?.focus({ preventScroll: true });
   }, [subject, keepsFocus]);
 
   useLayoutEffect(() => {
@@ -49,10 +53,11 @@ export function Panel({ title, prefix, subject, keepsFocus = false, tall = false
   }, [isWide]);
 
   return (
-    <section ref={panel} className={tall ? 'panel panel-tall' : 'panel'} aria-label={showInvisible(title)} data-covers-signs>
+    <section ref={panel} className={`panel ${tall ? 'panel-tall' : ''} ${steady ? 'panel-steady' : ''}`} aria-label={showInvisible(title)} data-covers-signs>
+      {back}
       <header className="panel-header">
         <h2 ref={heading} tabIndex={-1}>{prefix && <span className="title-prefix">{showInvisible(prefix)}</span>}{showInvisible(title)}</h2>
-        <button type="button" className="icon-button" aria-label="Close" onClick={() => useApp.getState().closePanel()}>
+        <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={() => useApp.getState().closePanel()}>
           <CloseIcon />
         </button>
       </header>

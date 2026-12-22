@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { formatDay } from '../lib/format.ts';
 import { download, makePostcard, pictureSize, POSTCARD, postcardFileName, type PostcardShape } from '../lib/postcard.ts';
 import type { CityModel } from '../state/cityModel.ts';
+import { badgeFor } from '../lib/route.ts';
 import { usePicture } from '../state/picture.ts';
 import { nameOfTime, useTime } from '../state/timeOfDay.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { Panel } from './Panel.tsx';
 
 const SHAPES: readonly { shape: PostcardShape; label: string }[] = [
@@ -45,6 +47,11 @@ export function PicturePanel({ city }: { city: CityModel }) {
         {status === 'saved' && 'Saved to your downloads.'}
         {status === 'failed' && 'The picture could not be made. Try the other shape, or close other tabs to free memory.'}
       </p>
+      <section className="block">
+        <h3>Badge for a README</h3>
+        <p className="quiet">A small sign that says “View as a city” and links here.</p>
+        <p><CopyButton label="badge" text={badgeFor(meta)} /></p>
+      </section>
     </Panel>
   );
 }

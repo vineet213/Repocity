@@ -17,12 +17,13 @@ export function TourPanel() {
     <Panel
       title={stop.title}
       subject={stop.id}
+      steady
       footer={
         <>
-          <span className="quiet">Stop {tour.index + 1} of {tour.stops.length}</span>
+          <span className="quiet" aria-live="polite">Stop {tour.index + 1} of {tour.stops.length}<span className="visually-hidden">: {stop.title}</span></span>
           <span className="button-pair">
             {tour.stops.length > 1 && <button type="button" className="button" disabled={tour.index === 0} onClick={() => goToStop(tour.index - 1)}>Previous</button>}
-            <button type="button" className="button button-primary" onClick={() => (isLast ? closePanel() : goToStop(tour.index + 1))}>
+            <button type="button" className="button button-primary tour-next" onClick={() => (isLast ? closePanel() : goToStop(tour.index + 1))}>
               {isLast ? 'Finish' : 'Next'}
             </button>
           </span>

@@ -10,7 +10,7 @@ Each building is a file and each raised block is a folder. Bigger files make big
 
 ## What you can do
 
-- **Open a repository.** Paste `owner/name` or a GitHub URL. Five well-known projects are built in and open without using the GitHub API.
+- **Open a repository.** Search GitHub by name, or paste `owner/name` or a URL. Five well-known projects are built in and open without using the GitHub API.
 - **Click a building** to see what the file exports, what it imports, what imports it, and how many files depend on it.
 - **Take the tour.** A few stops show the entry points, the most imported files and the ones that change most. Every statement points at real files.
 - **Watch it grow.** Built-in cities rise in the order their files were first added.

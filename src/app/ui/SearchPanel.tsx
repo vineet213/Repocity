@@ -10,7 +10,7 @@ const MAX_SHOWN = 100;
 
 /** A combobox over every file. It is also the way to any building without using the 3D view. */
 export function SearchPanel({ city }: { city: CityModel }) {
-  const [query, setQuery] = useState('');
+  const query = useApp((state) => state.query);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -19,7 +19,11 @@ export function SearchPanel({ city }: { city: CityModel }) {
   const matches = useMemo(() => searchFiles(paths, query), [paths, query]);
   const shown = matches.slice(0, MAX_SHOWN);
 
-  useEffect(() => input.current?.focus({ preventScroll: true }), []);
+  // Selected, so typing starts a new search and the last one is still there to go on with.
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+    input.current?.select();
+  }, []);
   useEffect(() => { list.current?.children[active]?.scrollIntoView({ block: 'nearest' }); }, [active]);
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -53,7 +57,7 @@ export function SearchPanel({ city }: { city: CityModel }) {
           spellCheck={false}
           maxLength={200}
           value={query}
-          onChange={(event) => { setQuery(event.target.value); setActive(0); }}
+          onChange={(event) => { useApp.setState({ query: event.target.value }); setActive(0); }}
           onKeyDown={onKeyDown}
         />
         <p className="quiet" aria-live="polite">

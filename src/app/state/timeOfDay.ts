@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 
 /** Position on the time dial: 0 is early morning, 1 is night. */
-export const GOLDEN_HOUR = 0.5;
+export const MORNING = 0;
+const GOLDEN_HOUR = 0.5;
 export const NIGHT = 1;
 /** From here on the interface is dark. */
 const DARK_FROM = 0.64;

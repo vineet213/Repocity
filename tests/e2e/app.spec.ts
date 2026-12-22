@@ -88,7 +88,7 @@ test('shows what a pull request touches', async ({ page }) => {
   const problems = collectProblems(page);
   await mockGitHub(page, SMALL_REPO);
   await openCity(page);
-  await page.getByLabel(/Repository or pull request/).fill('https://github.com/acme/widgets/pull/12');
+  await page.getByLabel(/^Search GitHub, or enter/).fill('https://github.com/acme/widgets/pull/12');
   await page.getByRole('button', { name: 'Open', exact: true }).click();
 
   const panel = page.getByRole('region', { name: 'Measure widgets in millimetres' });
@@ -221,8 +221,12 @@ test('follows the system until an hour is chosen, then remembers it', async ({ p
   await page.getByRole('button', { name: 'Day', exact: true }).click();
   await expect(root).toHaveAttribute('data-theme', 'day');
   const hour = page.getByRole('slider', { name: 'Hour' });
-  await expect(hour).toHaveAttribute('aria-valuetext', 'Golden hour');
-  await hour.press('Home');
+  // The sun leads all the way to the left end, and the steps move from there.
+  await expect(hour).toHaveValue('0');
+  await expect(page.getByRole('button', { name: 'Earlier' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Later' }).click();
+  await expect(hour).toHaveValue('10');
+  await page.getByRole('button', { name: 'Earlier' }).click();
   await expect(hour).toHaveAttribute('aria-valuetext', 'Early morning');
   await page.reload();
   await expect(hour).toHaveAttribute('aria-valuetext', 'Early morning');
@@ -301,7 +305,7 @@ test('rebuilds the city after losing its graphics context', async ({ page }) => 
 
 test('rejects an address that is not on GitHub', async ({ page }) => {
   await openCity(page);
-  await page.getByLabel(/Repository or pull request/).fill('https://example.com/a/b');
+  await page.getByLabel(/^Search GitHub, or enter/).fill('https://example.com/a/b');
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Not a GitHub address');
 });
@@ -357,6 +361,8 @@ test('copies a link to the selected file', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Copy link' }).click();
   await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^http:\/\/localhost:\d+\/#\/expressjs\/express\/file\/lib\/response\.js$/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save picture' }).click();
   await page.getByRole('button', { name: 'Copy badge' }).click();
   await expect(page.getByRole('button', { name: 'Badge copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[!\[View as a city\]\(http:\/\/localhost:\d+\/badge\.svg\)\]\(http:\/\/localhost:\d+\/#\/expressjs\/express\)$/);
@@ -490,7 +496,7 @@ test('accepts clone addresses, trailing slashes and links to a file on GitHub', 
   await mockGitHub(page, SMALL_REPO);
   await openCity(page);
   const open = async (address: string): Promise<void> => {
-    await page.getByLabel(/Repository or pull request/).fill(address);
+    await page.getByLabel(/^Search GitHub, or enter/).fill(address);
     await page.keyboard.press('Enter');
   };
   await open('git@github.com:acme/widgets.git');
@@ -651,4 +657,45 @@ test('keeps the cards on the left apart in a short window', async ({ page, isMob
   if (!place || !key) throw new Error('A card is missing');
   expect(place.y + place.height).toBeLessThan(key.y);
   expect(key.y + key.height).toBeLessThanOrEqual(540);
+});
+
+test('keeps Next in one place, and leads back to the tour from a file', async ({ page }) => {
+  await openCity(page);
+  await page.getByRole('button', { name: 'Give me a tour' }).click();
+  const next = page.getByRole('button', { name: 'Next' });
+  // The panel slides in first.
+  await page.locator('.panel').evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
+  const start = await next.boundingBox();
+  for (const stop of [2, 3, 4]) {
+    await next.click();
+    await expect(page.getByText(new RegExp(`^Stop ${stop} of`))).toBeVisible();
+    expect(await next.boundingBox()).toEqual(start);
+    await expect(next).toBeFocused();
+  }
+  await page.getByRole('list', { name: 'Buildings highlighted at this stop' }).getByRole('button').first().click();
+  await expect(page.getByText(/^Stop/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to the tour' }).click();
+  await expect(page.getByText(/^Stop 4 of/)).toBeVisible();
+});
+
+test('searches GitHub by name, and shows what it finds as text', async ({ page }) => {
+  await openCity(page);
+  await page.route('https://api.github.com/search/**', (route) => route.fulfill({
+    json: { items: [
+      { name: 'gadgets', owner: { login: 'acme' }, description: '<img src=x onerror=alert(1)>', stargazers_count: 1 },
+      { name: 'widgets', owner: { login: 'acme' }, description: null, stargazers_count: 12 },
+    ] },
+  }));
+  const box = page.getByRole('combobox', { name: /^Search GitHub/ });
+  await box.fill('widget');
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+  await box.press('Escape');
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await box.press('s');
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect(page).toHaveURL(/#\/acme\/widgets$/);
+  await expect(page.getByRole('option')).toHaveCount(0);
 });

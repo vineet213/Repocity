@@ -5,9 +5,10 @@ import { showInvisible } from '../../core/pr/invisible.ts';
 import type { Fact, FileExplanation, FileNode } from '../../core/types.ts';
 import { baseName, dirName, formatCount, plural } from '../lib/format.ts';
 import { pullUrl, sourceUrl } from '../lib/githubUrls.ts';
-import { badgeFor, fileLink } from '../lib/route.ts';
+import { fileLink } from '../lib/route.ts';
 import { MAX_ARCS_EACH_WAY } from '../lib/limits.ts';
 import type { CityModel, PullModel } from '../state/cityModel.ts';
+import { useApp } from '../state/store.ts';
 import { AskClaude } from './AskClaude.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { ExternalLink } from './ExternalLink.tsx';
@@ -28,7 +29,7 @@ export function FilePanel({ city, pull, path }: Props) {
   const mark = pull?.marks.get(path);
 
   return (
-    <Panel title={baseName(path)} prefix={directory && `${directory}/`} subject={path}>
+    <Panel title={baseName(path)} prefix={directory && `${directory}/`} subject={path} back={<BackButton />}>
       {mark && <PullMarkLine mark={mark} />}
       {isPlanned && pull ? (
         <>
@@ -41,7 +42,6 @@ export function FilePanel({ city, pull, path }: Props) {
           <div className="link-row">
             <ExternalLink href={sourceUrl(meta, path)}>Open the source at commit {meta.commitSha.slice(0, 7)}</ExternalLink>
             <CopyButton key={path} label="link" text={fileLink(meta, path)} />
-            <CopyButton label="badge" text={badgeFor(meta)} />
           </div>
           <Facts explanation={explanation} />
           <Connections explanation={explanation} file={file} city={city} />
@@ -50,6 +50,15 @@ export function FilePanel({ city, pull, path }: Props) {
       )}
     </Panel>
   );
+}
+
+/** Leads back to the tour, the search or the file this one was opened from. */
+function BackButton() {
+  const place = useApp((state) => state.trail.at(-1));
+  if (!place) return null;
+  const names = { tour: 'the tour', search: 'search', pull: 'the pull request' } as const;
+  const name = place.panel === 'tour' || place.panel === 'search' || place.panel === 'pull' ? names[place.panel] : showInvisible(baseName(place.selected ?? ''));
+  return <button type="button" className="text-button back-button" onClick={() => useApp.getState().goBack()}>Back to {name}</button>;
 }
 
 /** Imports and reach have their own sections with the same files, so these two facts would repeat them. */

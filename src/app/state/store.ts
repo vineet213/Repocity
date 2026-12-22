@@ -27,6 +27,11 @@ interface ViewCommand { sequence: number; move: ViewMove }
 /** Screen edges covered by interface, in CSS pixels, so the camera can frame what is left. */
 export interface Insets { right: number; bottom: number }
 
+/** Where a file was opened from, so there is a way back. */
+type Place = Pick<AppState, 'panel' | 'tour' | 'selected'>;
+/** Going through more files than this forgets the first ones. */
+const MAX_TRAIL = 30;
+
 interface AppState {
   bundled: BundledCity[];
   load: LoadState;
@@ -38,6 +43,9 @@ interface AppState {
   isIntroduced: boolean;
   panel: PanelId | null;
   tour: { stops: TourStop[]; index: number } | null;
+  /** Most recent last. Only used while a file is open. */
+  trail: readonly Place[];
+  query: string;
   insets: Insets;
   view: ViewCommand;
   /** Held here only. Never persisted, logged or put in a URL. */
@@ -49,6 +57,7 @@ interface AppState {
   select: (path: string | null) => void;
   openPanel: (panel: PanelId) => void;
   closePanel: () => void;
+  goBack: () => void;
   startTour: () => void;
   goToStop: (index: number) => void;
   moveView: (move: ViewMove) => void;
@@ -64,36 +73,48 @@ export const useApp = create<AppState>()((set, get) => ({
   isIntroduced: false,
   panel: null,
   tour: null,
+  trail: [],
+  query: '',
   insets: { right: 0, bottom: 0 },
   view: { sequence: 0, move: 'home' },
   githubToken: '',
   anthropicKey: '',
 
   showCity: (city, pull) =>
-    set({ city, pull, load: { status: 'idle' }, selected: null, hovered: null, tour: null, panel: pull ? 'pull' : null }),
+    set({ city, pull, load: { status: 'idle' }, selected: null, hovered: null, tour: null, trail: [], query: '', panel: pull ? 'pull' : null }),
 
   select: (path) => {
-    const { city, pull, load } = get();
+    const { city, pull, load, panel, tour, selected, trail } = get();
     if (path !== null && !city?.buildings.has(path)) return;
     if (path !== null && load.status === 'missing-file') set({ load: { status: 'idle' } });
-    if (path === null) set({ selected: null, tour: null, panel: pull ? 'pull' : null });
-    else set({ selected: path, tour: null, panel: 'file', isIntroduced: true });
+    if (path === null) {
+      set({ selected: null, tour: null, trail: [], panel: pull ? 'pull' : null });
+      return;
+    }
+    const isStep = panel === 'tour' || panel === 'search' || panel === 'pull' || (panel === 'file' && selected !== path);
+    set({ selected: path, tour: null, panel: 'file', isIntroduced: true, ...(isStep ? { trail: [...trail, { panel, tour, selected }].slice(-MAX_TRAIL) } : {}) });
   },
 
-  openPanel: (panel) => set({ panel, tour: null, isIntroduced: true, ...(panel === 'pull' || panel === 'replay' ? { selected: null } : {}) }),
+  openPanel: (panel) => set({ panel, tour: null, isIntroduced: true, ...(panel === 'pull' || panel === 'replay' ? { selected: null, trail: [] } : {}) }),
 
   closePanel: () => {
     const { panel, pull, selected } = get();
-    if (panel === 'file') set({ selected: null, panel: pull ? 'pull' : null });
+    if (panel === 'file') set({ selected: null, trail: [], panel: pull ? 'pull' : null });
     else if (selected) set({ panel: 'file', tour: null });
     else set({ panel: null, tour: null });
+  },
+
+  goBack: () => {
+    const { trail } = get();
+    const place = trail.at(-1);
+    if (place) set({ ...place, trail: trail.slice(0, -1) });
   },
 
   startTour: () => {
     const { city } = get();
     if (!city) return;
     const stops = buildTour(city.snapshot, city.graph);
-    if (stops.length > 0) set({ tour: { stops, index: 0 }, selected: null, panel: 'tour', isIntroduced: true });
+    if (stops.length > 0) set({ tour: { stops, index: 0 }, selected: null, trail: [], panel: 'tour', isIntroduced: true });
   },
 
   goToStop: (index) => {

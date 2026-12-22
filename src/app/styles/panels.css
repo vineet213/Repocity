@@ -11,6 +11,10 @@
   animation: panel-in var(--settle) var(--ease);
 }
 .panel-tall { height: 62dvh; max-height: none; }
+.panel-steady { height: 48dvh; }
+.tour-next { min-width: 92px; }
+.back-button { flex: none; align-self: start; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); margin: 0 var(--space-4) calc(-1 * var(--space-3)); }
+.back-button::before { content: ''; width: var(--space-2); height: var(--space-2); border: solid currentColor; border-width: 0 0 var(--thick) var(--thick); transform: rotate(45deg); }
 @keyframes panel-in { from { transform: translateY(var(--space-5)); opacity: 0; } }
 
 .panel-header {
@@ -140,6 +144,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
     border-bottom-left-radius: var(--radius);
     border-left: var(--hairline) solid var(--line);
   }
+  .panel-steady { height: min(440px, calc(100dvh - var(--bar) - var(--hairline))); }
   .panel-footer { padding-bottom: var(--space-4); }
   .file-row, details > summary { min-height: calc(var(--space-5) + var(--space-2)); }
   @keyframes panel-in { from { transform: translateX(var(--space-5)); opacity: 0; } }

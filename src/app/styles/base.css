@@ -183,6 +183,31 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
 .address { position: relative; flex: 1; display: flex; min-width: 0; }
 .address input { border-radius: var(--radius) 0 0 var(--radius); border-right: 0; }
 .address .button { border-radius: 0 var(--radius) var(--radius) 0; }
+.results {
+  position: absolute;
+  inset: calc(100% + var(--space-2)) 0 auto;
+  max-height: min(440px, 70dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.results-note { padding: var(--space-3) var(--space-3) var(--space-2); color: var(--ink-soft); font-size: var(--text-s); }
+.result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+.result[aria-selected='true'] { background: var(--paper-sunk); box-shadow: inset var(--space-1) 0 0 var(--sign); }
+.result-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-strong); }
+.result-owner { color: var(--ink-soft); font-weight: var(--weight); }
+.result-stars { color: var(--ink-soft); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.result-description { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); font-size: var(--text-s); }
 .address-problem {
   position: absolute;
   inset: calc(100% + var(--space-2)) 0 auto;
@@ -262,7 +287,7 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
   z-index: 1;
   left: calc(var(--space-3) + var(--safe-left));
   bottom: calc(var(--bar) + var(--safe-bottom) + var(--space-3));
-  width: 256px;
+  width: min(312px, calc(100vw - 84px));
   padding: var(--space-1) var(--space-3) var(--space-3);
   background: var(--paper);
   border-radius: var(--radius);
@@ -270,10 +295,11 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
   font-size: var(--text-s);
 }
 
-.dial { display: flex; align-items: center; gap: var(--space-1); }
-.corner-card .dial { margin: 0 calc(-1 * var(--space-2)); }
+.dial { display: flex; align-items: center; background: var(--paper-sunk); border: var(--hairline) solid var(--ink-soft); border-radius: var(--radius); }
+.corner-card .dial { margin: var(--space-2) 0; }
 .dial .icon-button { flex: none; }
 .dial .icon-button[aria-pressed='true'] { color: var(--link); }
+.dial .icon-button:disabled { color: var(--ink-soft); opacity: 0.5; }
 /* The track shows the horizon at each hour. */
 .dial-track {
   appearance: none;
@@ -286,21 +312,21 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
   cursor: ew-resize;
 }
 .dial-track::-webkit-slider-runnable-track {
-  height: var(--space-3);
-  border-radius: var(--space-3);
+  height: var(--space-4);
+  border-radius: var(--space-4);
   background: linear-gradient(to right, var(--morning-horizon), var(--midday-zenith) 22%, var(--golden-horizon) 50%, var(--dusk-horizon) 70%, var(--blue-horizon) 84%, var(--night-zenith));
   box-shadow: inset 0 0 0 var(--hairline) var(--ink-soft);
 }
 .dial-track::-moz-range-track {
-  height: var(--space-3);
-  border-radius: var(--space-3);
+  height: var(--space-4);
+  border-radius: var(--space-4);
   background: linear-gradient(to right, var(--morning-horizon), var(--midday-zenith) 22%, var(--golden-horizon) 50%, var(--dusk-horizon) 70%, var(--blue-horizon) 84%, var(--night-zenith));
 }
 .dial-track::-webkit-slider-thumb {
   appearance: none;
   width: var(--space-5);
   height: var(--space-5);
-  margin-top: calc((var(--space-3) - var(--space-5)) / 2);
+  margin-top: calc((var(--space-4) - var(--space-5)) / 2);
   border: var(--thick) solid var(--ink);
   border-radius: 50%;
   background: var(--paper);
@@ -383,7 +409,7 @@ meter::-moz-meter-bar { background: var(--link); }
   .zoom { grid-template-columns: repeat(2, auto); }
 }
 
-@media (min-width: 900px) and (max-width: 1279px) {
+@media (min-width: 900px) and (max-width: 1319px) {
   /* The bar runs out of room for words before it does for icons. */
   .tool span { display: none; }
 }
@@ -392,6 +418,11 @@ meter::-moz-meter-bar { background: var(--link); }
   .narrow-only { display: none; }
   .bar { gap: var(--space-4); padding-left: calc(var(--space-4) + var(--safe-left)); }
   .address { max-width: 440px; }
+  .results { min-width: 440px; right: auto; }
+  .bar .dial { flex: none; }
+  .bar .dial .icon-button { width: calc(var(--space-5) + var(--space-3)); height: calc(var(--target) - 2 * var(--hairline)); }
+  .bar .dial-track { width: 112px; height: calc(var(--target) - 2 * var(--hairline)); }
+  .bar .tools { flex: none; }
   .tools { margin-left: auto; gap: var(--space-1); }
   .left-column { left: calc(var(--space-4) + var(--safe-left)); right: auto; bottom: var(--space-4); width: 320px; top: calc(var(--bar) + var(--space-4)); display: flex; flex-direction: column; align-items: stretch; }
   .left-column > * { flex: none; }
@@ -416,6 +447,7 @@ meter::-moz-meter-bar { background: var(--link); }
     min-height: 0;
     margin-top: auto;
     overflow-y: auto;
+    scrollbar-width: thin;
     pointer-events: auto;
     display: grid;
     gap: var(--space-3);
