@@ -1,0 +1,183 @@
+/* The only place where colours, sizes, spacing, radii and timings are defined. The 3D scene reads its colours from here too. */
+:root {
+  color-scheme: light;
+
+  /* Interface */
+  --paper: #f8f9f5;
+  --paper-sunk: #e9eee7;
+  --ink: #12392c;
+  --on-ink: #ffffff;
+  --ink-soft: #476054;
+  --line: #c3cdc5;
+  --link: #0b5d3f;
+  --sign: #0b5d3f;
+  --sign-deep: #084a32;
+  --on-sign: #ffffff;
+  --on-sign-soft: #cfe3d8;
+  --alert: #a3232e;
+
+  --sky: #f0d3ab;
+  --sky-high: #f7e6cc;
+
+  /* Light through the day. The scene blends between these along the time dial. */
+  --morning-sun: #ffd9a8;
+  --morning-fill: #a9c4e6;
+  --morning-bounce: #8d8f86;
+  --morning-zenith: #4f8fb0;
+  --morning-horizon: #f3dcc2;
+  --morning-water: #2f6a78;
+  --morning-tint: #ffffff;
+  --midday-sun: #fff2dc;
+  --midday-fill: #b4cdea;
+  --midday-bounce: #9a978a;
+  --midday-zenith: #2f7fae;
+  --midday-horizon: #cfe3e6;
+  --midday-water: #1f6f86;
+  --midday-tint: #ffffff;
+  --golden-sun: #ffc98c;
+  --golden-fill: #a9bfd9;
+  --golden-bounce: #b09f8c;
+  --golden-zenith: #11566a;
+  --golden-horizon: #f6bd7c;
+  --golden-water: #14505c;
+  --golden-tint: #ffffff;
+  --dusk-sun: #ff8a4c;
+  --dusk-fill: #7d95ad;
+  --dusk-bounce: #5c5850;
+  --dusk-zenith: #14465a;
+  --dusk-horizon: #e98e68;
+  --dusk-water: #184c55;
+  --dusk-tint: #dcdad6;
+  --blue-sun: #8fa8d0;
+  --blue-fill: #6583ab;
+  --blue-bounce: #2f4252;
+  --blue-zenith: #0c2536;
+  --blue-horizon: #3f6274;
+  --blue-water: #0f2f3d;
+  --blue-tint: #9fb0b8;
+  --night-sun: #a9c6de;
+  --night-fill: #6f97ad;
+  --night-bounce: #2b4a4c;
+  --night-zenith: #081a24;
+  --night-horizon: #1f4452;
+  --night-water: #0d2a35;
+  --night-tint: #8aa2ac;
+
+  /* Ground */
+  --street: #8d8c86;
+  --slab-1: #b3aea0;
+  --slab-2: #beb9aa;
+  --slab-3: #c8c3b4;
+  --slab-4: #d1ccbd;
+  --tree: #4f6b3f;
+  --tree-light: #7d8b4b;
+  --shade: #1f2b33;
+
+  /* Building materials, kept low in saturation so that heat stands out */
+  --limestone: #e6dcc8;
+  --brick: #c2a896;
+  --brick-pale: #e0d0bf;
+  --render: #e3ddd0;
+  --concrete: #bdb9ae;
+  --copper: #83ab9d;
+  --slate: #5f6b78;
+  --glass: #3b4b54;
+  --lamp: #ffc36b;
+
+  /* Heat: how often a file changed. The key-* values are what they look like in the scene. */
+  --heat-mid: #ea9566;
+  --heat-high: #e03413;
+  --key-low: #e6dcc8;
+  --key-mid: #ea9566;
+  --key-high: #e03413;
+
+  --receded: #b9b7ae;
+  --selected: #0b6b48;
+  --arc-out: #12392c;
+  --arc-in: #7a4218;
+
+  /* Pull request status */
+  --pr-added: #1f6fb2;
+  --pr-modified: #d98a00;
+  --pr-removed: #a3232e;
+  --pr-impacted-near: #efd49b;
+  --pr-impacted-far: #f6ead0;
+
+  /* Type */
+  --font: 'Overpass', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Overpass Mono', ui-monospace, Menlo, monospace;
+  --text-s: 0.8125rem;
+  --text-m: 0.9375rem;
+  --text-l: 1.1875rem;
+  --text-xl: 1.625rem;
+  --leading-tight: 1.2;
+  --leading: 1.5;
+  --weight: 400;
+  --weight-strong: 600;
+  --weight-sign: 800;
+
+  /* Space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --target: 44px;
+  --panel: 384px;
+  --bar: 60px;
+
+  /* Edges */
+  --radius: 4px;
+  --hairline: 1px;
+  --thick: 2px;
+  --shadow: 0 1px 2px rgb(18 57 44 / 0.16), 0 10px 28px rgb(18 57 44 / 0.14);
+
+  /* Motion */
+  --quick: 140ms;
+  --settle: 220ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Dusk, not inverted daylight: the same model with the lights on. */
+:root[data-theme='night'] {
+  color-scheme: dark;
+
+  --paper: #10272b;
+  --paper-sunk: #1b383c;
+  --ink: #e8f0ea;
+  --on-ink: #10272b;
+  --ink-soft: #a5bab4;
+  --line: #34504f;
+  --link: #8ed3b2;
+  --sign: #0d6a48;
+  --sign-deep: #0a5439;
+  --alert: #ff9a94;
+
+  --sky: #1b3b46;
+  --sky-high: #0f2630;
+
+  --key-low: #5f6f74;
+  --key-mid: #94604c;
+  --key-high: #e0532f;
+  --selected: #2f9c72;
+  --arc-out: #eef5f0;
+  --arc-in: #eab287;
+
+  --pr-added: #4f9fe0;
+  --pr-modified: #eba52f;
+  --pr-removed: #d8505b;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --settle: 0ms;
+  }
+}
