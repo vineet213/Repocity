@@ -1,7 +1,4 @@
-import '@fontsource/overpass/latin-400.css';
-import '@fontsource/overpass/latin-600.css';
-import '@fontsource/overpass/latin-800.css';
-import '@fontsource/overpass-mono/latin-400.css';
+import './app/styles/fonts.css';
 import './app/styles/tokens.css';
 import './app/styles/base.css';
 import './app/styles/panels.css';

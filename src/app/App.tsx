@@ -1,15 +1,19 @@
 import { useEffect, useMemo } from 'react';
 import { useIsWide } from './lib/useMediaQuery.ts';
+import { canUseWebGl } from './lib/webgl.ts';
 import { endOpening } from './state/ambience.ts';
 import { startRouting } from './state/loader.ts';
 import { timelineOf, type Timeline } from './state/replay.ts';
 import { useApp } from './state/store.ts';
+import { useTime } from './state/timeOfDay.ts';
 import { AddressForm } from './ui/AddressForm.tsx';
 import { SettingsButton, Tools, ZoomControls } from './ui/Controls.tsx';
 import { FilePanel } from './ui/FilePanel.tsx';
-import { LoadStatus } from './ui/LoadStatus.tsx';
+import { Introduction } from './ui/Introduction.tsx';
+import { LoadAnnouncement, LoadStatus } from './ui/LoadStatus.tsx';
 import { CompactKey, MapKeyCard, MapKeyPanel } from './ui/MapKey.tsx';
 import { NamePlate } from './ui/NamePlate.tsx';
+import { PicturePanel } from './ui/PicturePanel.tsx';
 import { PullPanel } from './ui/PullPanel.tsx';
 import { ReplayBar } from './ui/ReplayBar.tsx';
 import { SearchPanel } from './ui/SearchPanel.tsx';
@@ -24,6 +28,7 @@ export function App() {
   const pull = useApp((state) => state.pull);
   const panel = useApp((state) => state.panel);
   const isWide = useIsWide();
+  const isIntroduced = useApp((state) => state.isIntroduced);
   const loadStatus = useApp((state) => state.load.status);
   // A pull request adds files that have no history yet, so its city cannot be replayed.
   const timeline = useMemo(() => (city && !pull ? timelineOf(city) : null), [city, pull]);
@@ -31,23 +36,26 @@ export function App() {
   useOpeningInterruption();
   useShortcuts();
   useDocumentTitle();
+  useThemeColor();
 
   return (
     <div className="app" data-panel={panel ?? 'none'} data-load={loadStatus}>
       <header className="bar">
-        <a className="wordmark" href="#/">
+        <a className="wordmark" href="#/" aria-label="RepoCity">
           <img src="./favicon.svg" alt="" width="28" height="28" />
           <span>RepoCity</span>
         </a>
         <AddressForm />
-        <Tools city={city} pull={pull} canReplay={timeline !== null} />
+        <Tools city={city} pull={pull} canReplay={timeline !== null && canUseWebGl} />
         {isWide && <TimeDial />}
         <SettingsButton />
       </header>
       <main>
+        <LoadAnnouncement />
         <Stage city={city} />
         <div className="left-column">
           {city && <NamePlate city={city} pull={pull} />}
+          {city && canUseWebGl && !isIntroduced && loadStatus === 'idle' && <Introduction city={city} />}
           <LoadStatus />
         </div>
         {city && <aside className="key-card" data-covers-signs aria-label="Map key"><MapKeyCard city={city} pull={pull} /></aside>}
@@ -78,6 +86,7 @@ function OpenPanel({ timeline }: { timeline: Timeline | null }) {
     case 'pull': return pull && <PullPanel city={city} pull={pull} />;
     case 'file': return selected && <FilePanel city={city} pull={pull} path={selected} />;
     case 'replay': return timeline && <ReplayBar timeline={timeline} />;
+    case 'picture': return <PicturePanel city={city} />;
     case null: return null;
   }
 }
@@ -89,6 +98,15 @@ function useDocumentTitle(): void {
     return pull ? `Pull request ${pull.pr.number} in ${repo}, RepoCity` : `${repo}, RepoCity`;
   });
   useEffect(() => { document.title = title; }, [title]);
+}
+
+/** Browser chrome takes the colour of the bar. */
+function useThemeColor(): void {
+  const theme = useTime((state) => state.theme);
+  useEffect(() => {
+    const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', paper);
+  }, [theme]);
 }
 
 function useOpeningInterruption(): void {

@@ -3,6 +3,7 @@ import { showInvisible } from '../../core/pr/invisible.ts';
 import { useIsWide } from '../lib/useMediaQuery.ts';
 import { useApp } from '../state/store.ts';
 import { CloseIcon } from './icons.tsx';
+import { useReturnFocus } from './useReturnFocus.ts';
 
 interface PanelProps {
   title: string;
@@ -24,12 +25,7 @@ export function Panel({ title, prefix, subject, keepsFocus = false, tall = false
   const body = useRef<HTMLDivElement>(null);
   const isWide = useIsWide();
 
-  useEffect(() => {
-    const opener = document.activeElement;
-    return () => {
-      if (opener instanceof HTMLElement && opener.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
-    };
-  }, []);
+  useReturnFocus(panel);
 
   useEffect(() => {
     body.current?.scrollTo(0, 0);

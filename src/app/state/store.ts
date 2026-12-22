@@ -5,12 +5,21 @@ import type { LoadProgress, TourStop } from '../../core/types.ts';
 import type { BundledCity } from '../lib/snapshots.ts';
 import type { CityModel, PullModel } from './cityModel.ts';
 
-export type PanelId = 'search' | 'file' | 'tour' | 'pull' | 'settings' | 'key' | 'replay';
+export type PanelId = 'search' | 'file' | 'tour' | 'pull' | 'settings' | 'key' | 'replay' | 'picture';
+
+export interface LoadRequest {
+  target: ParsedInput;
+  /** The first of these that exists is selected once the city stands. */
+  files: readonly string[];
+  /** `ready` takes a city from this session or a bundled one when there is one; `github` always fetches. */
+  source: 'ready' | 'github';
+}
 
 type LoadState =
   | { status: 'idle' }
-  | { status: 'loading'; target: ParsedInput; progress: LoadProgress | null }
-  | { status: 'failed'; target: ParsedInput | null; error: unknown };
+  | { status: 'loading'; request: LoadRequest; progress: LoadProgress | null }
+  | { status: 'failed'; request: LoadRequest | null; error: unknown; hadToken: boolean }
+  | { status: 'missing-file'; path: string };
 
 export type ViewMove = 'home' | 'closer' | 'further' | 'left' | 'right' | 'forward' | 'back' | 'turn-left' | 'turn-right';
 interface ViewCommand { sequence: number; move: ViewMove }
@@ -25,6 +34,8 @@ interface AppState {
   pull: PullModel | null;
   selected: string | null;
   hovered: string | null;
+  /** False until the visitor has opened something or closed the introduction. */
+  isIntroduced: boolean;
   panel: PanelId | null;
   tour: { stops: TourStop[]; index: number } | null;
   insets: Insets;
@@ -50,6 +61,7 @@ export const useApp = create<AppState>()((set, get) => ({
   pull: null,
   selected: null,
   hovered: null,
+  isIntroduced: false,
   panel: null,
   tour: null,
   insets: { right: 0, bottom: 0 },
@@ -61,13 +73,14 @@ export const useApp = create<AppState>()((set, get) => ({
     set({ city, pull, load: { status: 'idle' }, selected: null, hovered: null, tour: null, panel: pull ? 'pull' : null }),
 
   select: (path) => {
-    const { city, pull } = get();
+    const { city, pull, load } = get();
     if (path !== null && !city?.buildings.has(path)) return;
+    if (path !== null && load.status === 'missing-file') set({ load: { status: 'idle' } });
     if (path === null) set({ selected: null, tour: null, panel: pull ? 'pull' : null });
-    else set({ selected: path, tour: null, panel: 'file' });
+    else set({ selected: path, tour: null, panel: 'file', isIntroduced: true });
   },
 
-  openPanel: (panel) => set({ panel, tour: null, ...(panel === 'pull' || panel === 'replay' ? { selected: null } : {}) }),
+  openPanel: (panel) => set({ panel, tour: null, isIntroduced: true, ...(panel === 'pull' || panel === 'replay' ? { selected: null } : {}) }),
 
   closePanel: () => {
     const { panel, pull, selected } = get();
@@ -80,7 +93,7 @@ export const useApp = create<AppState>()((set, get) => ({
     const { city } = get();
     if (!city) return;
     const stops = buildTour(city.snapshot, city.graph);
-    if (stops.length > 0) set({ tour: { stops, index: 0 }, selected: null, panel: 'tour' });
+    if (stops.length > 0) set({ tour: { stops, index: 0 }, selected: null, panel: 'tour', isIntroduced: true });
   },
 
   goToStop: (index) => {

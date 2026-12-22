@@ -28,7 +28,7 @@ const KEYFRAMES: readonly Keyframe[] = [
 const COLORS = ['sun', 'fill', 'bounce', 'zenith', 'horizon', 'water', 'tint'] as const;
 type LightColors = Record<(typeof COLORS)[number], Color>;
 
-export interface LightState extends LightColors {
+interface LightState extends LightColors {
   sunDirection: Vector3;
   sunStrength: number;
   fillStrength: number;

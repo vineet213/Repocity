@@ -1,7 +1,15 @@
 import { parseSnapshot } from '../../core/snapshot.ts';
 import { RepoCityError, type CitySnapshot, type RepoRef } from '../../core/types.ts';
 
-export interface BundledCity extends RepoRef { file: string; description: string; files: number }
+export interface BundledCity extends RepoRef { file: string; description: string | null; files: number }
+
+/** A file that ships with the site is missing or damaged, which has nothing to do with GitHub. */
+export class BundledCityError extends RepoCityError {
+  constructor() {
+    super('bad-response', 'A built-in city could not be read');
+    this.name = 'BundledCityError';
+  }
+}
 
 const SAFE_FILE = /^[\w-][\w.-]*\.json$/;
 
@@ -12,8 +20,12 @@ async function fetchJson(file: string, signal: AbortSignal): Promise<unknown> {
   } catch {
     throw new RepoCityError(signal.aborted ? 'aborted' : 'network', 'Could not load a bundled city');
   }
-  if (!response.ok) throw new RepoCityError('bad-response', `Bundled city returned ${response.status}`);
-  return response.json();
+  if (!response.ok) throw new BundledCityError();
+  try {
+    return await response.json();
+  } catch {
+    throw new BundledCityError();
+  }
 }
 
 function isBundledCity(value: unknown): value is BundledCity {
@@ -21,14 +33,20 @@ function isBundledCity(value: unknown): value is BundledCity {
   const entry = value as Record<string, unknown>;
   return typeof entry.file === 'string' && SAFE_FILE.test(entry.file)
     && typeof entry.owner === 'string' && typeof entry.name === 'string'
-    && typeof entry.description === 'string' && typeof entry.files === 'number';
+    && (entry.description === null || typeof entry.description === 'string') && typeof entry.files === 'number';
 }
 
 export async function fetchBundledIndex(signal: AbortSignal): Promise<BundledCity[]> {
   const json = await fetchJson('index.json', signal);
-  return Array.isArray(json) ? json.filter(isBundledCity) : [];
+  if (!Array.isArray(json)) throw new BundledCityError();
+  return json.filter(isBundledCity);
 }
 
 export async function fetchBundledCity(city: BundledCity, signal: AbortSignal): Promise<CitySnapshot> {
-  return parseSnapshot(await fetchJson(city.file, signal));
+  const json = await fetchJson(city.file, signal);
+  try {
+    return parseSnapshot(json);
+  } catch {
+    throw new BundledCityError();
+  }
 }

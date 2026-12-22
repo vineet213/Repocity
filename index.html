@@ -9,14 +9,15 @@
     />
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f4f6f1" />
+    <!-- Follows the time of day once the app runs. -->
+    <meta name="theme-color" content="#f8f9f5" />
     <meta name="description" content="Explore any public GitHub repository as a 3D city, and see what a pull request touches." />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>RepoCity</title>
   </head>
   <body>
+    <noscript><p>RepoCity draws a repository as a 3D city in your browser, so it needs JavaScript. Turn it on for this site and reload.</p></noscript>
     <div id="root"></div>
-    <noscript>RepoCity draws the city in your browser, so it needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

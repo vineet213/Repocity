@@ -169,3 +169,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 0.2
     transform: translateX(-50%);
   }
 }
+
+.link-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
+.picture-shapes { display: grid; gap: var(--space-3); }
+.picture-shapes li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }

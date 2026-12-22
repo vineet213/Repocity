@@ -3,7 +3,7 @@ import { useReducedMotion } from '../lib/useMediaQuery.ts';
 import { useAmbience } from '../state/ambience.ts';
 import type { CityModel, PullModel } from '../state/cityModel.ts';
 import { useApp, type PanelId } from '../state/store.ts';
-import { GrowIcon, HomeIcon, KeyIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, PullIcon, SearchIcon, SettingsIcon, TourIcon } from './icons.tsx';
+import { CameraIcon, GrowIcon, HomeIcon, KeyIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, PullIcon, SearchIcon, SettingsIcon, TourIcon } from './icons.tsx';
 
 function PanelButton({ panel, icon, label, className = '' }: { panel: PanelId; icon: ReactNode; label: string; className?: string }) {
   const isOpen = useApp((state) => state.panel === panel);
@@ -44,12 +44,13 @@ export function ZoomControls() {
   const isPaused = useAmbience((state) => state.isPaused);
   const isSlow = useAmbience((state) => state.isSlow);
   const canMove = !useReducedMotion() && !isSlow;
-  const { moveView } = useApp.getState();
+  const { moveView, openPanel } = useApp.getState();
   return (
     <div className="zoom" data-covers-signs role="group" aria-label="View">
       <button type="button" className="icon-button" aria-label="Move closer" onClick={() => moveView('closer')}><PlusIcon /></button>
       <button type="button" className="icon-button" aria-label="Move away" onClick={() => moveView('further')}><MinusIcon /></button>
       <button type="button" className="icon-button" aria-label="Show the whole city" onClick={() => moveView('home')}><HomeIcon /></button>
+      <button type="button" className="icon-button" aria-label="Save picture" onClick={() => openPanel('picture')}><CameraIcon /></button>
       {canMove && (
         <button type="button" className="icon-button" aria-label={isPaused ? 'Let the water move' : 'Stop the water moving'} onClick={() => useAmbience.setState({ isPaused: !isPaused })}>
           {isPaused ? <PlayIcon /> : <PauseIcon />}

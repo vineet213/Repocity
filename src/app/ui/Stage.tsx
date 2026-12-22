@@ -1,14 +1,10 @@
-import { Component, lazy, Suspense, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { canUseWebGl } from '../lib/webgl.ts';
 import type { CityModel } from '../state/cityModel.ts';
 import { useApp, type ViewMove } from '../state/store.ts';
+import { useReturnFocus } from './useReturnFocus.ts';
 
 const CityCanvas = lazy(() => import('../scene/CityCanvas.tsx'));
-
-const canUseWebGl = ((): boolean => {
-  const context = document.createElement('canvas').getContext('webgl2');
-  context?.getExtension('WEBGL_lose_context')?.loseContext();
-  return context !== null;
-})();
 
 const MOVES: Record<string, ViewMove> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'forward', ArrowDown: 'back',
@@ -21,10 +17,11 @@ export function Stage({ city }: { city: CityModel | null }) {
   const [isLost, setIsLost] = useState(false);
   const isTouring = useApp((state) => state.tour !== null);
 
-  const rebuild = (): void => {
+  const rebuild = useCallback((): void => {
     setIsLost(false);
     setAttempt((count) => count + 1);
-  };
+  }, []);
+  const reportLoss = useCallback((): void => setIsLost(true), []);
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.ctrlKey || event.metaKey || event.altKey || (isTouring && event.key.startsWith('Arrow'))) return;
@@ -46,16 +43,22 @@ export function Stage({ city }: { city: CityModel | null }) {
     >
       <SceneBoundary key={attempt} onRetry={rebuild}>
         <Suspense fallback={null}>
-          <CityCanvas city={city} onContextLost={() => setIsLost(true)} onContextRestored={rebuild} />
+          <CityCanvas city={city} onContextLost={reportLoss} onContextRestored={rebuild} />
         </Suspense>
       </SceneBoundary>
-      {isLost && (
-        <div className="stage-message" role="alert">
-          <h2>The browser stopped drawing the city</h2>
-          <p>This happens when graphics memory runs low. It usually comes back by itself.</p>
-          <button type="button" className="button button-primary" onClick={rebuild}>Draw it again</button>
-        </div>
-      )}
+      {isLost && <LostMessage onRetry={rebuild} />}
+    </div>
+  );
+}
+
+function LostMessage({ onRetry }: { onRetry: () => void }) {
+  const card = useRef<HTMLDivElement>(null);
+  useReturnFocus(card);
+  return (
+    <div ref={card} className="stage-message" role="alert">
+      <h2>The browser stopped drawing the city</h2>
+      <p>This happens when graphics memory runs low. It usually comes back by itself.</p>
+      <button type="button" className="button button-primary" onClick={onRetry}>Draw it again</button>
     </div>
   );
 }

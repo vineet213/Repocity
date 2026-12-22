@@ -1,11 +1,14 @@
-import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { BackSide, ShaderMaterial, type Mesh } from 'three';
+import { useEffect, useMemo } from 'react';
+import { BackSide, ShaderMaterial, type Camera, type Mesh, type Scene, type WebGLRenderer } from 'three';
 import { SKY_GLSL, type Atmosphere } from './atmosphere.ts';
 
-/** Always centred on the camera, so it is never reached. */
+/** Keeps the dome around whichever camera is drawing, so it is never reached. */
+function followCamera(this: Mesh, _gl: WebGLRenderer, _scene: Scene, camera: Camera): void {
+  this.position.setFromMatrixPosition(camera.matrixWorld);
+  this.updateMatrixWorld();
+}
+
 export function Sky({ atmosphere }: { atmosphere: Atmosphere }) {
-  const dome = useRef<Mesh>(null);
   const material = useMemo(() => new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
@@ -26,9 +29,8 @@ export function Sky({ atmosphere }: { atmosphere: Atmosphere }) {
       }`,
   }), [atmosphere]);
   useEffect(() => () => material.dispose(), [material]);
-  useFrame(({ camera }) => dome.current?.position.copy(camera.position));
   return (
-    <mesh ref={dome} material={material} renderOrder={-1} frustumCulled={false} raycast={() => null}>
+    <mesh onBeforeRender={followCamera} material={material} renderOrder={-1} frustumCulled={false} raycast={() => null}>
       <sphereGeometry args={[50, 24, 16]} />
     </mesh>
   );

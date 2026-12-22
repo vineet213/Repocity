@@ -37,7 +37,7 @@ export function MapKeyCard({ city, pull }: Props) {
 
 function ColourKey({ city, pull }: Props) {
   return pull
-    ? <PullKey planned={pull.planned.size} impactKnown={pull.report.impactKnown} />
+    ? <PullKey planned={pull.planned.size} impact={pull.impact} />
     : <HeatKey maxChanges={city.maxChanges} commits={city.snapshot.coverage.commitsSampled} />;
 }
 
@@ -66,17 +66,17 @@ export function CompactKey({ city, pull }: Props) {
   const { commitsSampled } = city.snapshot.coverage;
   if (pull) {
     return (
-      <ul className="compact-key compact-pull-key" aria-label="Colours">
+      <ul className="compact-pull-key" aria-label="Colours">
         <li><Swatch kind="added" /> Added</li>
         <li><Swatch kind="modified" /> Modified</li>
         <li><Swatch kind="removed" /> Removed</li>
-        <li><Swatch kind="impacted" /> {pull.report.impactKnown ? 'Impacted' : 'Impact unknown'}</li>
+        <li><Swatch kind="impacted" /> {pull.impact === 'unknown' ? 'Impact unknown' : 'Impacted'}</li>
       </ul>
     );
   }
   if (commitsSampled === 0) return null;
   return (
-    <div className="compact-key">
+    <div>
       <p>Changes in the last {plural(commitsSampled, 'commit')}</p>
       <div className="heat-ramp" aria-hidden="true" />
       <p className="heat-ends"><span>Rarely</span><span>{formatCount(city.maxChanges)}</span></p>
@@ -87,7 +87,7 @@ export function CompactKey({ city, pull }: Props) {
 function HeatKey({ maxChanges, commits }: { maxChanges: number; commits: number }) {
   if (commits === 0) return <p className="quiet">Commit history was not read, so no building is coloured.</p>;
   return (
-    <div className="heat-key">
+    <div>
       <p>How often a file changed in the last {plural(commits, 'commit')}</p>
       <div className="heat-ramp" aria-hidden="true" />
       <p className="heat-ends"><span>Rarely or never</span><span>{plural(maxChanges, 'time')}</span></p>
@@ -95,13 +95,13 @@ function HeatKey({ maxChanges, commits }: { maxChanges: number; commits: number 
   );
 }
 
-function PullKey({ planned, impactKnown }: { planned: number; impactKnown: boolean }) {
+function PullKey({ planned, impact }: { planned: number; impact: PullModel['impact'] }) {
   return (
     <ul className="pull-key">
       <li><Swatch kind="added" /> Added{planned > 0 && '. Stands where it would land, with a size estimated from its lines'}</li>
       <li><Swatch kind="modified" /> Modified or renamed</li>
       <li><Swatch kind="removed" /> Removed</li>
-      <li><Swatch kind="impacted" /> {impactKnown ? 'Depends on a changed file, paler when further away' : 'Dependents: unknown here'}</li>
+      <li><Swatch kind="impacted" /> {impact === 'unknown' ? 'Dependents: unknown here' : 'Depends on a changed file, paler when further away'}</li>
     </ul>
   );
 }

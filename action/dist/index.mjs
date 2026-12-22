@@ -1098,6 +1098,12 @@ function isPullNumber(value) {
 }
 
 // src/core/github/client.ts
+var GitHubServerError = class extends RepoCityError {
+  constructor(status) {
+    super("network", `GitHub answered with status ${status}. Try again in a moment.`);
+    this.name = "GitHubServerError";
+  }
+};
 var API_ORIGIN = "https://api.github.com";
 var RAW_ORIGIN = "https://raw.githubusercontent.com";
 var TIMEOUT_MS = 3e4;
@@ -1151,7 +1157,7 @@ async function toError(response, hasToken) {
     }
     return new RepoCityError("unauthorized", "GitHub refused access to this repository.");
   }
-  return new RepoCityError("network", `GitHub answered with status ${status}. Try again in a moment.`);
+  return new GitHubServerError(status);
 }
 function createClient({ token: rawToken, signal: signal2, fetch: fetchOption }) {
   const token = rawToken?.trim() ?? "";

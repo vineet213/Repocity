@@ -20,6 +20,7 @@ export const PlusIcon = () => <Icon><path d="M10 3v14M3 10h14" /></Icon>;
 export const MinusIcon = () => <Icon><path d="M3 10h14" /></Icon>;
 export const HomeIcon = () => <Icon><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></Icon>;
 
+export const CameraIcon = () => <Icon><path d="M2 6h4l1.5-2.5h5L14 6h4v10H2z" /><circle cx="10" cy="10.8" r="2.8" /></Icon>;
 export const GrowIcon = () => <Icon><path d="M2 17h16M4 17v-4h3v4M8.5 17V9h3v8M13 17V3h3v14" /></Icon>;
 export const PlayIcon = () => <Icon><path d="M5 3.5v13L16 10z" fill="currentColor" strokeLinejoin="round" /></Icon>;
 export const PauseIcon = () => <Icon><path d="M7 4v12M13 4v12" strokeWidth="3" /></Icon>;

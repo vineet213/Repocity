@@ -49,6 +49,14 @@ jobs:
 
 It never checks out or runs pull request code. It works on public repositories. Read [SECURITY.md](SECURITY.md) before using it with `pull_request_target`.
 
+## Add a badge to your README
+
+[![View as a city](public/badge.svg)](https://vineet213.github.io/Repocity/#/vineet213/Repocity)
+
+```md
+[![View as a city](https://vineet213.github.io/Repocity/badge.svg)](https://vineet213.github.io/Repocity/#/OWNER/NAME)
+```
+
 ## How it works
 
 ```mermaid

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GitHubServerError } from '../../src/core/github/client.ts';
 import { loadPullRequest, loadRepository, type LoadOptions } from '../../src/core/github/load.ts';
 import { RepoCityError, type LoadProgress } from '../../src/core/types.ts';
 import { SHA } from './helpers.ts';
@@ -132,6 +133,11 @@ describe('loadRepository', () => {
     ['a private repository', 'unauthorized', () => json({ ...REPOSITORY, private: true })],
   ])('reports %s as %s', async (_label, code, respond) => {
     expect((await failure(load({ [REPO]: respond }).result)).code).toBe(code);
+  });
+
+  it('tells a GitHub outage from an unreachable GitHub', async () => {
+    expect(await failure(load({ [REPO]: () => json({}, { status: 503 }) }).result)).toBeInstanceOf(GitHubServerError);
+    expect(await failure(load({ [REPO]: () => { throw new TypeError('offline'); } }).result)).not.toBeInstanceOf(GitHubServerError);
   });
 
   it('says when the limit resets', async () => {

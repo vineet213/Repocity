@@ -1,5 +1,5 @@
 import { showInvisible } from '../../core/pr/invisible.ts';
-import type { PrReport, PrSignal, PullFile } from '../../core/types.ts';
+import type { PrSignal, PullFile } from '../../core/types.ts';
 import { formatCount, plural } from '../lib/format.ts';
 import { pullUrl } from '../lib/githubUrls.ts';
 import type { CityModel, PullModel } from '../state/cityModel.ts';
@@ -21,7 +21,7 @@ export function PullPanel({ city, pull }: { city: CityModel; pull: PullModel }) 
         <ExternalLink href={pullUrl(meta, pr.number)}>Open on GitHub</ExternalLink>
       </p>
       <Signals signals={report.signals} />
-      <Impact report={report} analysed={coverage.sourceFilesAnalysed} />
+      <Impact pull={pull} analysed={coverage.sourceFilesAnalysed} />
       <section className="block">
         <h3>Changed files {formatCount(report.changed.length)}</h3>
         {pr.filesTruncated && <p className="quiet">GitHub reports more files than were fetched. This list is incomplete.</p>}
@@ -96,12 +96,12 @@ function SignalItem({ signal }: { signal: PrSignal }) {
   );
 }
 
-function Impact({ report, analysed }: { report: PrReport; analysed: number }) {
-  if (!report.impactKnown) {
+function Impact({ pull: { report, impact }, analysed }: { pull: PullModel; analysed: number }) {
+  if (impact === 'unknown') {
     return (
       <section className="block">
         <h3>Impact unknown</h3>
-        <p className="quiet">No imports could be read in this repository, so RepoCity cannot tell which other files depend on the change. There may be some.</p>
+        <p className="quiet">RepoCity reads imports only in JavaScript, TypeScript and Python, and could not read any for this change. Other files may depend on it.</p>
       </section>
     );
   }
@@ -113,6 +113,7 @@ function Impact({ report, analysed }: { report: PrReport; analysed: number }) {
       {report.impacted.length === 0
         ? <p className="quiet">None of the {plural(analysed, 'file')} read for imports depends on the changed files.</p>
         : <p className="quiet">Unchanged files that depend on a changed one.</p>}
+      {impact === 'partial' && <p>Some changed files are in languages whose imports are not read. What depends on those is unknown.</p>}
       {[...byDistance].map(([distance, paths]) => (
         <div key={distance}>
           <h4><Swatch kind="impacted" /> {distance === 1 ? 'Imports a changed file' : `${distance} imports away`} ({formatCount(paths.length)})</h4>

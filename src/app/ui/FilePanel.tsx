@@ -5,9 +5,11 @@ import { showInvisible } from '../../core/pr/invisible.ts';
 import type { Fact, FileExplanation, FileNode } from '../../core/types.ts';
 import { baseName, dirName, formatCount, plural } from '../lib/format.ts';
 import { pullUrl, sourceUrl } from '../lib/githubUrls.ts';
+import { badgeFor, fileLink } from '../lib/route.ts';
 import { MAX_ARCS_EACH_WAY } from '../lib/limits.ts';
 import type { CityModel, PullModel } from '../state/cityModel.ts';
 import { AskClaude } from './AskClaude.tsx';
+import { CopyButton } from './CopyButton.tsx';
 import { ExternalLink } from './ExternalLink.tsx';
 import { FileList } from './FileList.tsx';
 import { LineSample } from './icons.tsx';
@@ -36,7 +38,11 @@ export function FilePanel({ city, pull, path }: Props) {
       ) : (
         <>
           <p>{showInvisible(explanation.summary)}</p>
-          <p><ExternalLink href={sourceUrl(meta, path)}>Open the source at commit {meta.commitSha.slice(0, 7)}</ExternalLink></p>
+          <div className="link-row">
+            <ExternalLink href={sourceUrl(meta, path)}>Open the source at commit {meta.commitSha.slice(0, 7)}</ExternalLink>
+            <CopyButton key={path} label="link" text={fileLink(meta, path)} />
+            <CopyButton label="badge" text={badgeFor(meta)} />
+          </div>
           <Facts explanation={explanation} />
           <Connections explanation={explanation} file={file} city={city} />
           <AskClaude key={path} meta={meta} path={path} />

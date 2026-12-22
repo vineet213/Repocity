@@ -14,4 +14,6 @@ export function useMediaQuery(query: string): boolean {
 
 export const useReducedMotion = (): boolean => useMediaQuery('(prefers-reduced-motion: reduce)');
 /** Must match the breakpoint in the stylesheets. */
-export const useIsWide = (): boolean => useMediaQuery('(min-width: 900px)');
+const WIDE = '(min-width: 900px)';
+export const useIsWide = (): boolean => useMediaQuery(WIDE);
+export const isWideScreen = (): boolean => window.matchMedia(WIDE).matches;

@@ -1,0 +1,5 @@
+/* The packages' own stylesheets also ship woff files, which no supported browser would download. */
+@font-face { font-family: 'Overpass'; font-weight: 400; font-display: swap; src: url('@fontsource/overpass/files/overpass-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Overpass'; font-weight: 600; font-display: swap; src: url('@fontsource/overpass/files/overpass-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Overpass'; font-weight: 800; font-display: swap; src: url('@fontsource/overpass/files/overpass-latin-800-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Overpass Mono'; font-weight: 400; font-display: swap; src: url('@fontsource/overpass-mono/files/overpass-mono-latin-400-normal.woff2') format('woff2'); }

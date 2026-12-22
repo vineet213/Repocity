@@ -29,16 +29,24 @@ export function SettingsPanel() {
   );
 }
 
+const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+
 interface SecretFieldProps { title: string; saved: boolean; onSave: (value: string) => void; children: ReactNode }
 
 /** Never shows a saved value again. It can only be replaced or removed. */
 function SecretField({ title, saved, onSave, children }: SecretFieldProps) {
   const [draft, setDraft] = useState('');
+  const [isUnusable, setIsUnusable] = useState(false);
   const id = useId();
   const save = (event: SubmitEvent): void => {
     event.preventDefault();
     const value = draft.trim();
     if (!value) return;
+    // Anything else cannot be sent in a request header, and is most likely a copying mistake.
+    if (!PRINTABLE_ASCII.test(value)) {
+      setIsUnusable(true);
+      return;
+    }
     onSave(value);
     setDraft('');
   };
@@ -56,12 +64,14 @@ function SecretField({ title, saved, onSave, children }: SecretFieldProps) {
           aria-describedby={`${id}-help`}
           placeholder={saved ? 'Paste a replacement' : ''}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          aria-invalid={isUnusable}
+          onChange={(event) => { setDraft(event.target.value); setIsUnusable(false); }}
         />
         <button type="submit" className="button" disabled={!draft.trim()}>{saved ? 'Replace' : 'Use'}</button>
       </form>
       <p aria-live="polite" className="saved-line">
-        {saved && <>In use until you reload. <button type="button" className="text-button" onClick={() => onSave('')}>Remove</button></>}
+        {isUnusable && <span className="problem">This has a space or a special character that no key contains. Copy it again.</span>}
+        {saved && !isUnusable && <>In use until you reload. <button type="button" className="text-button" onClick={() => onSave('')}>Remove</button></>}
       </p>
     </section>
   );

@@ -3,7 +3,7 @@ import type { RepoRef } from '../../core/types.ts';
 import { formatDay, plural } from '../lib/format.ts';
 import { formatRoute, sameRepo } from '../lib/route.ts';
 import type { CityModel, PullModel } from '../state/cityModel.ts';
-import { openTarget } from '../state/loader.ts';
+import { load } from '../state/loader.ts';
 import { useApp } from '../state/store.ts';
 
 /** The city's name on a street sign, with the other bundled cities below it. */
@@ -13,15 +13,15 @@ export function NamePlate({ city, pull }: { city: CityModel; pull: PullModel | n
     <div className="place" data-covers-signs>
       <h1 className="name-plate">
         <span className="name-owner">{meta.owner}/</span>
-        <span className="name-repo">{meta.name}</span>
+        {meta.name}
       </h1>
       <div className="place-details">
-      {meta.description && <p className="place-description">{meta.description}</p>}
-      <p className="place-facts">
-        {plural(files.length - (pull?.planned.size ?? 0), 'file')}, {meta.source === 'snapshot' ? 'bundled copy from' : 'fetched'} {formatDay(meta.fetchedAt)}.{' '}
-        <ReloadButton city={city} pull={pull} />
-      </p>
-      <BundledCities except={meta} label="Also ready to open" />
+        {meta.description && <p className="place-description">{meta.description}</p>}
+        <p className="place-facts">
+          {plural(files.length - (pull?.planned.size ?? 0), 'file')}, {meta.source === 'snapshot' ? 'bundled copy from' : 'fetched'} {formatDay(meta.fetchedAt)}.{' '}
+          <ReloadButton city={city} pull={pull} />
+        </p>
+        <BundledCities except={meta} label="Also ready to open" />
       </div>
     </div>
   );
@@ -30,7 +30,8 @@ export function NamePlate({ city, pull }: { city: CityModel; pull: PullModel | n
 export function ReloadButton({ city, pull }: { city: CityModel; pull: PullModel | null }) {
   const { meta } = city.snapshot;
   const target: ParsedInput = pull ? { kind: 'pull', ref: meta, number: pull.pr.number } : { kind: 'repo', ref: meta };
-  return <button type="button" className="text-button" onClick={() => void openTarget(target, 'github')}>Reload from GitHub</button>;
+  const selected = useApp((state) => state.selected);
+  return <button type="button" className="text-button" onClick={() => void load({ target, files: selected ? [selected] : [], source: 'github' })}>Reload from GitHub</button>;
 }
 
 /** These open without spending any GitHub requests. */

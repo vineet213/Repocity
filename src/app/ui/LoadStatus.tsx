@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ParsedInput } from '../../core/parseInput.ts';
+import { showInvisible } from '../../core/pr/invisible.ts';
 import { RepoCityError, type LoadProgress, type LoadStage } from '../../core/types.ts';
 import { describeError } from '../lib/errorCopy.ts';
-import { formatCount } from '../lib/format.ts';
-import { cancelLoad, openTarget } from '../state/loader.ts';
-import { useApp } from '../state/store.ts';
+import { formatCount, plural } from '../lib/format.ts';
+import { cancelLoad, load as startLoad } from '../state/loader.ts';
+import { useApp, type LoadRequest } from '../state/store.ts';
 import { BundledCities } from './NamePlate.tsx';
+import { useReturnFocus } from './useReturnFocus.ts';
 
 const STAGES: readonly { stage: LoadStage; label: string }[] = [
   { stage: 'repository', label: 'Repository' },
@@ -22,19 +24,37 @@ const nameOf = (target: ParsedInput): string =>
 
 export function LoadStatus() {
   const load = useApp((state) => state.load);
-  if (load.status === 'loading') return <Loading key={nameOf(load.target)} target={load.target} progress={load.progress} />;
-  if (load.status === 'failed') return <Failed target={load.target} error={load.error} />;
-  return null;
+  switch (load.status) {
+    case 'loading': return <Loading key={nameOf(load.request.target)} target={load.request.target} progress={load.progress} />;
+    case 'failed': return <Failed {...load} />;
+    case 'missing-file': return <MissingFile path={load.path} />;
+    case 'idle': return null;
+  }
+}
+
+/** Always in the page, because screen readers ignore a live region that arrives together with its text. */
+export function LoadAnnouncement() {
+  const text = useApp(({ load, city, pull }) => {
+    if (load.status === 'loading') {
+      const stage = STAGES.find((entry) => entry.stage === load.progress?.stage);
+      return `Loading ${nameOf(load.request.target)}${stage ? `: ${stage.label}` : ''}`;
+    }
+    if (load.status !== 'idle' || !city) return '';
+    const { meta, files } = city.snapshot;
+    return `${meta.owner}/${meta.name}${pull ? ` with pull request ${pull.pr.number}` : ''} is ready, ${plural(files.length, 'file')}`;
+  });
+  return <p className="visually-hidden" role="status">{text}</p>;
 }
 
 function Loading({ target, progress }: { target: ParsedInput; progress: LoadProgress | null }) {
+  const card = useRef<HTMLElement>(null);
+  useReturnFocus(card);
   const isSlow = useIsSlow(progress);
   const current = STAGES.findIndex(({ stage }) => stage === progress?.stage);
-  const isFromGitHub = progress !== null;
   return (
-    <section className="status" aria-label="Loading">
+    <section ref={card} className="status" aria-label="Loading">
       <h2>Building {nameOf(target)}</h2>
-      {isFromGitHub && (
+      {progress && (
         <ol className="steps">
           {STAGES.map(({ stage, label }, index) => {
             const isCurrent = index === current;
@@ -50,9 +70,6 @@ function Loading({ target, progress }: { target: ParsedInput; progress: LoadProg
           })}
         </ol>
       )}
-      <p className="visually-hidden" role="status">
-        Loading {nameOf(target)}{current >= 0 ? `: ${STAGES[current]?.label ?? ''}` : ''}
-      </p>
       {isSlow && <p className="quiet">This is taking longer than usual. It may be a slow connection or a large repository.</p>}
       <button type="button" className="button" onClick={cancelLoad}>Cancel</button>
     </section>
@@ -69,29 +86,50 @@ function useIsSlow(progress: LoadProgress | null): boolean {
   return slowAt === progress;
 }
 
-function Failed({ target, error }: { target: ParsedInput | null; error: unknown }) {
-  const hasToken = useApp((state) => state.githubToken !== '');
-  const copy = describeError(error, hasToken);
-  const canRetryOnReconnect = target !== null && error instanceof RepoCityError && error.code === 'network';
+function Failed({ request, error, hadToken }: { request: LoadRequest | null; error: unknown; hadToken: boolean }) {
+  const card = useRef<HTMLElement>(null);
+  useReturnFocus(card);
+  const copy = describeError(error, hadToken);
+  const canRetryOnReconnect = request !== null && error instanceof RepoCityError && error.code === 'network';
 
   useEffect(() => {
     if (!canRetryOnReconnect) return;
-    const retry = (): void => void openTarget(target);
+    const retry = (): void => void startLoad(request);
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [canRetryOnReconnect, target]);
+  }, [canRetryOnReconnect, request]);
 
   return (
-    <section className="status status-failed" role="alert">
+    <section ref={card} className="status status-failed" role="alert">
       <h2>{copy.title}</h2>
-      {target && <p className="status-target">{nameOf(target)}</p>}
+      {request && <p className="status-target">{nameOf(request.target)}</p>}
       <p>{copy.detail}</p>
       <div className="button-pair">
-        {copy.canRetry && target && <button type="button" className="button button-primary" onClick={() => void openTarget(target)}>Try again</button>}
-        {copy.tokenHelps && <button type="button" className="button" onClick={() => useApp.getState().openPanel('settings')}>{hasToken ? 'Change the token' : 'Add a GitHub token'}</button>}
-        <button type="button" className="button" onClick={() => useApp.setState({ load: { status: 'idle' } })}>Dismiss</button>
+        {copy.canRetry && request && <button type="button" className="button button-primary" onClick={() => void startLoad(request)}>Try again</button>}
+        {copy.tokenHelps && <button type="button" className="button" onClick={() => useApp.getState().openPanel('settings')}>{hadToken ? 'Change the token' : 'Add a GitHub token'}</button>}
+        <button type="button" className="button" onClick={cancelLoad}>Dismiss</button>
       </div>
       {copy.bundledHelps && <BundledCities except={null} label="These cities open without GitHub" />}
+    </section>
+  );
+}
+
+function MissingFile({ path }: { path: string }) {
+  const card = useRef<HTMLElement>(null);
+  useReturnFocus(card);
+  const openSearch = (): void => {
+    cancelLoad();
+    useApp.getState().openPanel('search');
+  };
+  return (
+    <section ref={card} className="status" role="alert">
+      <h2>This city has no such file</h2>
+      <p className="status-target">{showInvisible(path)}</p>
+      <p>It may have been moved, renamed or deleted since the link was made, or left out to keep the city readable.</p>
+      <div className="button-pair">
+        <button type="button" className="button button-primary" onClick={openSearch}>Find a file</button>
+        <button type="button" className="button" onClick={cancelLoad}>Dismiss</button>
+      </div>
     </section>
   );
 }

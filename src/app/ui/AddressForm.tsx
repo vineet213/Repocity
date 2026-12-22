@@ -1,6 +1,6 @@
 import { useId, useState, type SubmitEvent } from 'react';
 import { useIsWide } from '../lib/useMediaQuery.ts';
-import { navigateToText } from '../state/loader.ts';
+import { openAddress } from '../state/loader.ts';
 
 export function AddressForm() {
   const [text, setText] = useState('');
@@ -11,7 +11,7 @@ export function AddressForm() {
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();
     if (!text.trim()) return;
-    const opened = navigateToText(text.trim());
+    const opened = openAddress(text.trim());
     setIsInvalid(!opened);
     if (!opened) return;
     setText('');

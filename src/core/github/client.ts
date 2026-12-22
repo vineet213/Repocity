@@ -16,6 +16,14 @@ export interface GitHubClient {
   remainingRequests(): number | null;
 }
 
+/** GitHub was reached but answered with an error of its own. */
+export class GitHubServerError extends RepoCityError {
+  constructor(status: number) {
+    super('network', `GitHub answered with status ${status}. Try again in a moment.`);
+    this.name = 'GitHubServerError';
+  }
+}
+
 const API_ORIGIN = 'https://api.github.com';
 const RAW_ORIGIN = 'https://raw.githubusercontent.com';
 const TIMEOUT_MS = 30_000;
@@ -76,7 +84,7 @@ async function toError(response: Response, hasToken: boolean): Promise<RepoCityE
     }
     return new RepoCityError('unauthorized', 'GitHub refused access to this repository.');
   }
-  return new RepoCityError('network', `GitHub answered with status ${status}. Try again in a moment.`);
+  return new GitHubServerError(status);
 }
 
 export function createClient({ token: rawToken, signal, fetch: fetchOption }: ClientOptions): GitHubClient {

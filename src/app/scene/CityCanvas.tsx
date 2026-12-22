@@ -13,9 +13,11 @@ import { SelectionArcs } from './Arcs.tsx';
 import { createAtmosphere } from './atmosphere.ts';
 import { Buildings } from './Buildings.tsx';
 import { CameraRig } from './CameraRig.tsx';
+import { ContextWatcher } from './ContextWatcher.tsx';
 import { Ground } from './Ground.tsx';
 import { Lighting } from './Lighting.tsx';
 import { readScenery, type Emphasis } from './palette.ts';
+import { PictureTaker } from './PictureTaker.tsx';
 import { Sky } from './Sky.tsx';
 import { SignLayer, SignProjector } from './SignLayer.tsx';
 import { buildingSign, districtSigns, type Sign } from './signPlan.ts';
@@ -32,6 +34,7 @@ export default function CityCanvas({ city, onContextLost, onContextRestored }: P
   const theme = useTime((state) => state.theme);
   const scenery = useMemo(() => readScenery(theme), [theme]);
   const atmosphere = useMemo(() => createAtmosphere(readScenery('day')), []);
+  const isHome = useRef(true);
   const elements = useRef(new Map<string, HTMLElement>());
 
   const emphasis = useMemo<Emphasis>(() => ({ selected, hovered, spotlit: new Set(tourFocus), focus: focusOf(city, selected, tourFocus) }), [city, selected, hovered, tourFocus]);
@@ -48,19 +51,17 @@ export default function CityCanvas({ city, onContextLost, onContextRestored }: P
         camera={{ fov: 28 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onPointerMissed={(event) => { if (event.type === 'click' && useApp.getState().selected) useApp.getState().select(null); }}
-        onCreated={({ gl }) => {
-          gl.domElement.addEventListener('webglcontextlost', onContextLost);
-          gl.domElement.addEventListener('webglcontextrestored', onContextRestored);
-        }}
       >
         <Sky atmosphere={atmosphere} />
         <Lighting city={city} atmosphere={atmosphere} />
         <Ground city={city} scenery={scenery} atmosphere={atmosphere} />
         <Buildings city={city} pull={pull} emphasis={emphasis} scenery={scenery} atmosphere={atmosphere} />
         {selected && <SelectionArcs city={city} path={selected} scenery={scenery} />}
-        <CameraRig city={city} selected={selected} focus={tourFocus} />
+        <CameraRig city={city} selected={selected} focus={tourFocus} isHome={isHome} />
+        <PictureTaker city={city} isHome={isHome} />
         <SignProjector signs={signs} elements={elements} />
         <AmbientClock atmosphere={atmosphere} />
+        <ContextWatcher onLost={onContextLost} onRestored={onContextRestored} />
         <AdaptiveQuality />
       </Canvas>
       <SignLayer signs={signs} elements={elements} />

@@ -15,7 +15,9 @@ describe('parseGitHubInput', () => {
     'HTTPS://GitHub.com/honojs/hono.git',
     'https://github.com/honojs/hono?tab=readme-ov-file#install',
     'https://github.com/honojs/hono/tree/main/src/client',
-    'https://github.com/honojs/hono/blob/main/src/hono.ts#L10-L20',
+    'git@github.com:honojs/hono.git',
+    'git@github.com:honojs/hono',
+    'https://github.com/honojs/hono/blob/main',
     'https://github.com/honojs/hono/pulls',
   ])('reads %s as a repository', (input) => {
     expect(parseGitHubInput(input)).toEqual(honoRepo);
@@ -27,6 +29,11 @@ describe('parseGitHubInput', () => {
     'https://github.com/honojs/hono/pull/4321?diff=split#discussion_r1',
   ])('reads %s as a pull request', (input) => {
     expect(parseGitHubInput(input)).toEqual({ kind: 'pull', ref: honoRepo.ref, number: 4321 });
+  });
+
+  it('keeps the branch and path of a file URL', () => {
+    expect(parseGitHubInput('https://github.com/honojs/hono/blob/main/src/a%20b.ts#L10-L20')).toEqual({ ...honoRepo, branchAndPath: 'main/src/a b.ts' });
+    expect(parseGitHubInput('https://github.com/honojs/hono/blob/main/src/%E0%A4%A')).toEqual(honoRepo);
   });
 
   it('keeps dots, dashes and underscores in repository names', () => {
@@ -45,6 +52,7 @@ describe('parseGitHubInput', () => {
     ['user info', 'https://github.com@evil.com/honojs/hono'],
     ['user info before the host', 'https://user:pass@github.com/honojs/hono'],
     ['a port', 'https://github.com:8443/honojs/hono'],
+    ['an SSH address elsewhere', 'git@github.com.evil.com:honojs/hono'],
     ['another scheme', 'javascript://github.com/honojs/hono'],
     ['a dot-dot name', 'honojs/..'],
     ['dot-dot in a URL', 'https://github.com/honojs/hono/../../evil/repo'],

@@ -1,3 +1,4 @@
+import { hasReadableImports, isCode } from '../../core/files.ts';
 import { createGraph, type DependencyGraph } from '../../core/graph.ts';
 import { analyzePullRequest } from '../../core/pr/analyze.ts';
 import type { Building, CityLayout, CitySnapshot, FileNode, PrReport, PullFile, PullRequest } from '../../core/types.ts';
@@ -25,6 +26,8 @@ export interface PullModel {
   pr: PullRequest;
   report: PrReport;
   marks: ReadonlyMap<string, PullMark>;
+  /** Whether dependents of the changed files can be known. `partial` when some are in languages whose imports are not read. */
+  impact: 'known' | 'partial' | 'unknown';
   /** Changed files with no building, for example removed ones. */
   missing: PullFile[];
   /** Added files drawn where they would land, although they are not in the pinned commit. */
@@ -78,10 +81,17 @@ export function buildPullCity(snapshot: CitySnapshot, pr: PullRequest): { city: 
       pr,
       report,
       marks,
+      impact: report.impactKnown ? impactOf(pr.files) : 'unknown',
       missing: pr.files.filter((file) => !city.buildings.has(file.path)),
       planned: new Set(plannedFiles.map((file) => file.path)),
     },
   };
+}
+
+function impactOf(files: readonly PullFile[]): PullModel['impact'] {
+  const isUnread = ({ path }: PullFile): boolean => isCode(path) && !hasReadableImports(path);
+  if (!files.some(isUnread)) return 'known';
+  return files.some(({ path }) => hasReadableImports(path)) ? 'partial' : 'unknown';
 }
 
 function toPlannedNode(file: PullFile): FileNode {

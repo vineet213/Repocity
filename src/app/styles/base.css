@@ -91,6 +91,8 @@ input[type='text'], input[type='password'] {
 input::placeholder { color: var(--ink-soft); opacity: 1; }
 input[aria-invalid='true'] { border-color: var(--alert); }
 
+noscript p { padding: var(--space-5); font-size: var(--text-l); }
+
 /* Layout */
 .app { position: fixed; inset: 0; }
 
@@ -217,11 +219,22 @@ input[aria-invalid='true'] { border-color: var(--alert); }
   left: calc(var(--space-3) + var(--safe-left));
   right: calc(var(--space-3) + var(--safe-right));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   justify-items: start;
   pointer-events: none;
 }
-.left-column a, .left-column button, .status { pointer-events: auto; }
+.left-column a, .left-column button, .status, .introduction { pointer-events: auto; }
+.introduction {
+  display: flex;
+  align-items: flex-start;
+  width: min(100%, var(--panel));
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.introduction p { padding: var(--space-3) 0 var(--space-3) var(--space-3); font-size: var(--text-s); }
+.introduction .icon-button { flex: none; }
 .place { display: grid; justify-items: stretch; max-width: 100%; border-radius: var(--radius); box-shadow: var(--shadow); }
 .name-plate {
   max-width: 100%;
@@ -338,6 +351,10 @@ meter::-moz-meter-bar { background: var(--link); }
 .app:has(.stage-flat) :is(.zoom, .corner-card, .key-card) { display: none; }
 
 @media (max-width: 899px) {
+  .text-button { display: inline-flex; align-items: center; min-width: var(--target); min-height: var(--target); }
+  .link-row a { display: flex; align-items: center; min-height: var(--target); }
+  /* One line that scrolls sideways, so more cities do not cover more of this one. */
+  .place .other-cities ul { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
   .stage { bottom: calc(var(--bar) + var(--safe-bottom)); }
   .app:not([data-panel='none']) .stage { bottom: 0; }
   .wide-only, .wordmark span, .settings-button span { display: none; }
@@ -358,6 +375,13 @@ meter::-moz-meter-bar { background: var(--link); }
   /* A sheet needs the space, and has its own close button. */
   .app:not([data-panel='none']) :is(.tools, .zoom, .corner-card, .place-details) { display: none; }
   .app:not([data-load='idle']) .place .other-cities { display: none; }
+}
+
+/* A phone held sideways has room for the name and the dial. The key and the tour hold the rest. */
+@media (max-width: 899px) and (max-height: 519px) {
+  .introduction, .place-details, .corner-card .dial ~ * { display: none; }
+  .corner-card { padding-bottom: var(--space-1); }
+  .zoom { grid-template-columns: repeat(2, auto); }
 }
 
 @media (min-width: 900px) and (max-width: 1279px) {

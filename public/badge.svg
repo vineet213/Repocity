@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="24" viewBox="0 0 128 24" role="img" aria-label="View as a city">
+  <rect width="128" height="24" rx="4" fill="#0b5d3f"/>
+  <rect x="1.5" y="1.5" width="125" height="21" rx="2.5" fill="none" stroke="#fff"/>
+  <path fill="#fff" d="M9 12h4v6H9zM14 6h4v12h-4z"/>
+  <path fill="#ff5a36" d="M19 10h4v8h-4z"/>
+  <text x="30" y="16" fill="#fff" font-family="Overpass, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" textLength="88" lengthAdjust="spacingAndGlyphs">View as a city</text>
+</svg>

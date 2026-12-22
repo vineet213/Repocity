@@ -1,11 +1,14 @@
 import { showInvisible } from '../../core/pr/invisible.ts';
 import { plural } from '../lib/format.ts';
+import { introductionTo } from '../lib/introduction.ts';
 import { useApp } from '../state/store.ts';
 import { FileList } from './FileList.tsx';
 import { Panel } from './Panel.tsx';
 
 export function TourPanel() {
   const tour = useApp((state) => state.tour);
+  const city = useApp((state) => state.city);
+  const pull = useApp((state) => state.pull);
   const stop = tour?.stops[tour.index];
   if (!tour || !stop) return null;
   const { goToStop, closePanel } = useApp.getState();
@@ -26,6 +29,8 @@ export function TourPanel() {
         </>
       }
     >
+      {/* Colours mean something else while a pull request is open. */}
+      {tour.index === 0 && city && !pull && <p>{introductionTo(city)}</p>}
       <p>{showInvisible(stop.body)}</p>
       {stop.focus.length > 0 && (
         <section className="block">

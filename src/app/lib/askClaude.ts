@@ -29,7 +29,9 @@ export async function askClaude(meta: RepoMeta, path: string, apiKey: string, si
     },
     body: JSON.stringify({
       model: 'claude-haiku-5-5',
-      max_tokens: 500,
+      // Thinking counts towards the limit, so it is kept short and given room.
+      max_tokens: 2000,
+      output_config: { effort: 'low' },
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: `Path: ${JSON.stringify(path)}\n${marker}\n${file.text}\n${marker}` }],
     }),
@@ -79,11 +81,15 @@ function parseAnswer(json: unknown): { text: string; answerWasCut: boolean } {
   const body = json as { content?: unknown; stop_reason?: unknown } | null;
   const blocks: unknown[] = Array.isArray(body?.content) ? body.content : [];
   const text = blocks
-    .map((block) => (block as { text?: unknown } | null)?.text)
-    .filter((part): part is string => typeof part === 'string')
+    .filter((block): block is { type: 'text'; text: string } => {
+      const { type, text: content } = (block ?? {}) as { type?: unknown; text?: unknown };
+      return type === 'text' && typeof content === 'string';
+    })
+    .map((block) => block.text)
     .join('\n')
     .trim()
     .slice(0, 6000);
-  if (!text) throw new AskClaudeError('Claude returned no answer for this file.');
-  return { text, answerWasCut: body?.stop_reason === 'max_tokens' };
+  const answerWasCut = body?.stop_reason === 'max_tokens';
+  if (!text) throw new AskClaudeError(answerWasCut ? 'Claude reached its length limit before writing an answer. Try again.' : 'Claude returned an empty answer for this file. Try again.');
+  return { text, answerWasCut };
 }

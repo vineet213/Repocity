@@ -17,8 +17,10 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "build:action": "esbuild action/main.ts --bundle --platform=node --target=node24 --format=esm --outfile=action/dist/index.mjs",
+    "check:size": "tsx scripts/checkSize.ts",
     "snapshot": "tsx scripts/snapshot.ts",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "benchmark": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
     "@fontsource/overpass": "^5.3.1",
@@ -30,6 +32,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",

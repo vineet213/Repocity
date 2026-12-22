@@ -2,8 +2,8 @@ import type { CityModel } from '../state/cityModel.ts';
 import { chance } from './buildingForm.ts';
 import { BOARD } from './scale.ts';
 
-export interface Spot { x: number; z: number; size: number }
-export interface Tree extends Spot {
+interface Spot { x: number; z: number; size: number }
+interface Tree extends Spot {
   /** On a slab rather than on the quay. */
   isRaised: boolean;
   /** 0 to 1, for a little variety in green. */

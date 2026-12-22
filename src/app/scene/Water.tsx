@@ -26,6 +26,7 @@ function createWaterMaterial(atmosphere: Atmosphere, half: Vector3, skyline: num
       .replace('void main() {', `uniform vec3 uHalf;
         uniform float uSkyline;
         uniform vec3 uWater;
+        const vec2 WIND = vec2(0.85, -0.53);
         float edgeDistance(vec2 at) {
           vec2 beyond = abs(at) - uHalf.xy;
           float box = length(max(beyond, 0.0)) + min(max(beyond.x, beyond.y), 0.0);
@@ -72,13 +73,15 @@ function createWaterMaterial(atmosphere: Atmosphere, half: Vector3, skyline: num
         float shore = edgeDistance(vWorld.xz);
         diffuseColor.rgb = uWater * (1.0 + 0.5 * exp(-max(shore, 0.0) * 0.16));
         float foam = (1.0 - smoothstep(0.1, 0.5, abs(shore - 0.25 - slope.x * 1.5))) * 0.3;
-        // One path of glints towards the sun, instead of sparkle everywhere.
+        // One soft path of light under the sun or the moon, broken into long streaks that melt together further out.
         vec2 sunward = normalize(uSunDirection.xz);
         float along = dot(vWorld.xz, sunward);
-        float aside = abs(dot(vWorld.xz, vec2(-sunward.y, sunward.x)));
-        float path = exp(-pow(aside / (16.0 + max(along, 0.0) * 0.28), 2.0)) * smoothstep(35.0, 95.0, along);
-        float facets = smoothNoise(vWorld.xz * vec2(1.1, 1.1) + uClock * 0.5) * smoothNoise(vWorld.xz * 2.7 - uClock * 0.7);
-        float sparkle = path * uSunStrength * (0.02 + 0.5 * smoothstep(0.35, 0.5, facets));
+        float aside = dot(vWorld.xz, vec2(-sunward.y, sunward.x));
+        float path = exp(-pow(aside / (20.0 + max(along, 0.0) * 0.3), 2.0)) * smoothstep(40.0, 85.0, along) * exp(-max(along - 85.0, 0.0) / 150.0);
+        vec2 streak = vec2(dot(vWorld.xz, WIND) * 0.16, dot(vWorld.xz, vec2(-WIND.y, WIND.x)) * 0.95);
+        float streaks = smoothNoise(streak + vec2(uClock * 0.1, slope.x * 2.0)) * 0.6 + smoothNoise(streak * 2.1 - vec2(uClock * 0.14, 3.0)) * 0.4;
+        float detail = 1.0 - smoothstep(0.12, 0.5, fwidth(streak.y));
+        float sparkle = path * uSunStrength * (0.04 + 0.17 * mix(0.3, smoothstep(0.42, 0.86, streaks), detail));
         vec3 waterLight = reflection * fresnel + uSunColor * sparkle + foam * uHorizon * 0.5;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += waterLight;`)

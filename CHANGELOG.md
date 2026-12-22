@@ -10,6 +10,7 @@ First release.
 - Time dial from morning to night
 - Picture export and links to a single file
 - GitHub Action that reports on pull requests
+- "View as a city" badge for any README
 
 ### Releasing
 

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { mockGitHub, SMALL_REPO, type MockGitHub } from './github.ts';
 
@@ -16,6 +18,8 @@ async function openCity(page: Page, hash = ''): Promise<void> {
   await page.goto(`/${hash}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
+
+const announcement = (page: Page) => page.getByRole('status').filter({ hasText: /is ready/ });
 
 async function selectFile(page: Page, query: string): Promise<void> {
   await page.keyboard.press('/');
@@ -276,15 +280,21 @@ test('works without WebGL', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'The city cannot be drawn here' })).toBeVisible();
   await selectFile(page, 'lib/response');
   await expect(page.getByRole('region', { name: 'response.js' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Watch it grow' })).toHaveCount(0);
 });
 
 test('rebuilds the city after losing its graphics context', async ({ page }) => {
   await openCity(page);
   await expect(page.locator('.sign[data-shown="true"]').first()).toBeVisible();
   await page.evaluate(() => document.querySelector('canvas')?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext());
-  await expect(page.getByRole('heading', { name: 'The browser stopped drawing the city' })).toBeVisible();
+  const message = page.getByRole('heading', { name: 'The browser stopped drawing the city' });
+  await expect(message).toBeVisible();
   await page.getByRole('button', { name: 'Draw it again' }).click();
   await expect(page.locator('.sign[data-shown="true"]').first()).toBeVisible();
+  await expect(page.getByRole('group', { name: /^3D city of/ })).toBeFocused();
+  // Fiber loses the context of the discarded canvas on purpose, half a second later.
+  await page.waitForTimeout(1500);
+  await expect(message).toHaveCount(0);
 });
 
 test('rejects an address that is not on GitHub', async ({ page }) => {
@@ -303,6 +313,11 @@ test('keeps signs inside the picture and off each other', async ({ page }) => {
   const boxes = (await Promise.all((await signs.all()).map((sign) => sign.boundingBox()))).filter((box) => box !== null);
   const viewport = page.viewportSize();
   expect(boxes.length).toBeGreaterThan(1);
+  // The name plate and the introduction must stay inside too, however many cities are listed.
+  for (const card of await page.locator('.left-column > *').all()) {
+    const box = await card.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((viewport?.width ?? 0) - 12);
+  }
   for (const [index, a] of boxes.entries()) {
     expect(a.x).toBeGreaterThanOrEqual(0);
     expect(a.x + a.width).toBeLessThanOrEqual(viewport?.width ?? 0);
@@ -322,3 +337,304 @@ test('stays quick with a thousand changed files', async ({ page }) => {
   await page.getByRole('button', { name: 'Show 100 more of 994' }).click();
   await expect(list.getByRole('listitem')).toHaveCount(106);
 });
+
+test('links to a file and keeps the address in step without filling the history', async ({ page }) => {
+  await openCity(page, '#/expressjs/express/file/lib/response.js');
+  await expect(page.getByRole('region', { name: 'response.js' })).toBeVisible();
+  const entries = await page.evaluate(() => history.length);
+  await selectFile(page, 'lib/utils');
+  await expect(page).toHaveURL(/#\/expressjs\/express\/file\/lib\/utils\.js$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/#\/expressjs\/express$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+});
+
+test('copies a link to the selected file', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openCity(page, '#/expressjs/express/file/lib/response.js');
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^http:\/\/localhost:\d+\/#\/expressjs\/express\/file\/lib\/response\.js$/);
+  await page.getByRole('button', { name: 'Copy badge' }).click();
+  await expect(page.getByRole('button', { name: 'Badge copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[!\[View as a city\]\(http:\/\/localhost:\d+\/badge\.svg\)\]\(http:\/\/localhost:\d+\/#\/expressjs\/express\)$/);
+});
+
+test('explains links that lead nowhere', async ({ page }) => {
+  await openCity(page, '#/expressjs/express/file/lib/%3Cb%3Egone.js');
+  await expect(page.getByRole('alert')).toContainText('This city has no such file');
+  await expect(page.getByRole('alert')).toContainText('lib/<b>gone.js');
+  for (const broken of ['file/../../secret', 'file/%E0%A4%A', 'pull/0', 'pull/12/files', 'wiki/Home']) {
+    await page.goto(`/#/expressjs/express/${broken}`);
+    await expect(page.getByRole('alert')).toContainText('That is not a GitHub address');
+  }
+});
+
+test('saves the view as a postcard', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openCity(page);
+  await expect(page.locator('.sign[data-shown="true"]').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save picture' }).click();
+  for (const [button, name, width, height] of [
+    ['Save landscape', 'repocity-expressjs-express-landscape.png', 1800, 1200],
+    ['Save square', 'repocity-expressjs-express-square.png', 1400, 1400],
+  ] as const) {
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: button }).click();
+    const file = await downloading;
+    expect(file.suggestedFilename()).toBe(name);
+    const png = await readFile(await file.path());
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
+    // A blank picture would compress to a few kilobytes.
+    expect(png.length).toBeGreaterThan(500_000);
+  }
+  await expect(page.getByText('Saved to your downloads.')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('opens every built-in city without calling GitHub', async ({ page }) => {
+  test.setTimeout(120_000);
+  const requests = await mockGitHub(page, SMALL_REPO);
+  const index = JSON.parse(await readFile('public/snapshots/index.json', 'utf8')) as { owner: string; name: string; files: number }[];
+  await openCity(page);
+  await expect(page.getByRole('navigation', { name: 'Bundled cities' }).getByRole('link')).toHaveCount(index.length - 1);
+  for (const { owner, name, files } of index) {
+    await page.goto(`/#/${owner}/${name}`);
+    await expect(announcement(page)).toHaveText(`${owner}/${name} is ready, ${files} files`);
+  }
+  expect(requests).toHaveLength(0);
+});
+
+test('does not turn to GitHub when its own files are broken', async ({ page }) => {
+  const requests = await mockGitHub(page, SMALL_REPO);
+  await page.route('**/snapshots/index.json', (route) => route.fulfill({ status: 500 }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('A built-in city could not be opened');
+  expect(requests).toHaveLength(0);
+});
+
+test('tells a GitHub outage from a missing connection', async ({ page }) => {
+  await mockGitHub(page, { ...SMALL_REPO, failure: { status: 503 } });
+  await openCity(page);
+  await page.goto('/#/acme/widgets');
+  await expect(page.getByRole('alert')).toContainText('GitHub is having trouble');
+});
+
+test('introduces itself until something is opened', async ({ page }) => {
+  await openCity(page);
+  const introduction = page.getByText(/^Each building is a file\. Redder means it changed more often\. (?:Click|Tap) one, or open your own repository\.$/);
+  await expect(introduction).toBeVisible();
+  await page.getByRole('button', { name: 'Give me a tour' }).click();
+  await expect(introduction).toHaveCount(0);
+  await expect(page.getByText('Each building is a file. Redder means it changed more often.', { exact: true })).toBeVisible();
+});
+
+test('tries again by itself once a token is saved', async ({ page }) => {
+  const limited: MockGitHub = { ...SMALL_REPO, failure: { status: 403, headers: { 'x-ratelimit-remaining': '0' } } };
+  await mockGitHub(page, limited);
+  await openCity(page);
+  await page.goto('/#/acme/widgets');
+  await page.getByRole('button', { name: 'Add a GitHub token' }).click();
+  delete limited.failure;
+  const input = page.getByLabel('GitHub token', { exact: true });
+  await input.fill(GITHUB_TOKEN);
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('acme/widgets');
+});
+
+test('admits what it cannot know about languages it does not read', async ({ page }) => {
+  const change = (...paths: string[]): MockGitHub => ({
+    ...SMALL_REPO,
+    pull: { number: 12, title: 'Change', body: '', files: paths.map((filename) => ({ filename, status: 'modified', additions: 5, deletions: 1 })) },
+  });
+  await mockGitHub(page, change('src/engine.go'));
+  await openCity(page, '#/acme/widgets/pull/12');
+  await expect(page.getByRole('heading', { name: 'Impact unknown' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Impacted files/ })).toHaveCount(0);
+
+  await mockGitHub(page, change('src/engine.go', 'src/size.ts'));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Impacted files 2' })).toBeVisible();
+  await expect(page.getByText('What depends on those is unknown.')).toBeVisible();
+});
+
+test('goes back to the city on screen when a load is cancelled', async ({ page }) => {
+  await mockGitHub(page, SMALL_REPO);
+  await page.route('https://api.github.com/**', () => { /* Never answers. */ });
+  await openCity(page, '#/expressjs/express/file/lib/response.js');
+  await page.goto('/#/acme/widgets');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/#\/expressjs\/express\/file\/lib\/response\.js$/);
+  await expect(page.getByRole('region', { name: 'response.js' })).toBeVisible();
+});
+
+test('gives the focus back when something closes', async ({ page }) => {
+  await openCity(page);
+  const grow = page.getByRole('button', { name: 'Watch it grow' });
+  await grow.press('Enter');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(grow).toBeFocused();
+
+  await mockGitHub(page, SMALL_REPO);
+  await page.route('https://api.github.com/**', () => { /* Never answers. */ });
+  await page.goto('/#/acme/widgets');
+  await page.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
+test('accepts clone addresses, trailing slashes and links to a file on GitHub', async ({ page }) => {
+  await mockGitHub(page, SMALL_REPO);
+  await openCity(page);
+  const open = async (address: string): Promise<void> => {
+    await page.getByLabel(/Repository or pull request/).fill(address);
+    await page.keyboard.press('Enter');
+  };
+  await open('git@github.com:acme/widgets.git');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('acme/widgets');
+  await page.goto('/#/expressjs/express/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('expressjs/express');
+
+  await open('https://github.com/expressjs/express/blob/feature/new-router/lib/response.js#L10');
+  await expect(page.getByRole('region', { name: 'response.js' })).toBeVisible();
+  await expect(page).toHaveURL(/\/file\/lib\/response\.js$/);
+  await page.keyboard.press('Escape');
+
+  await open('https://github.com/expressjs/express/blob/master/lib/gone.js');
+  await expect(page.getByRole('alert')).toContainText('lib/gone.js');
+  await selectFile(page, 'lib/utils');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('refuses a key that could not be sent', async ({ page }) => {
+  await openCity(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const input = page.getByLabel('Anthropic API key', { exact: true });
+  await input.fill('sk-ant-\u2026copied');
+  await input.press('Enter');
+  await expect(page.getByText(/special character that no key contains/)).toBeVisible();
+  await expect(page.getByText('In use until you reload.')).toHaveCount(0);
+});
+
+test('says when an AI answer is cut off or empty', async ({ page }) => {
+  await mockGitHub(page, SMALL_REPO);
+  let answer: unknown;
+  let sent = '';
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    sent = route.request().postData() ?? sent;
+    await route.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: answer });
+  });
+  await openCity(page, '#/acme/widgets');
+  await saveSecret(page, 'Anthropic API key', ANTHROPIC_KEY);
+  await selectFile(page, 'src/size');
+
+  answer = { content: [{ type: 'thinking', thinking: 'Private notes' }, { type: 'text', text: 'It exports' }], stop_reason: 'max_tokens' };
+  await page.getByRole('button', { name: 'Send file and explain' }).click();
+  await expect(page.getByText('It exports')).toBeVisible();
+  await expect(page.getByText('The answer reached its length limit and stops early.')).toBeVisible();
+  await expect(page.getByText('Private notes')).toHaveCount(0);
+  expect(JSON.parse(sent)).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 2000, output_config: { effort: 'low' } });
+
+  answer = { content: [{ type: 'thinking', thinking: 'Private notes' }], stop_reason: 'max_tokens' };
+  await page.getByRole('button', { name: 'Send again' }).click();
+  await expect(page.getByText('Claude reached its length limit before writing an answer. Try again.')).toBeVisible();
+  answer = { content: [], stop_reason: 'end_turn' };
+  await page.getByRole('button', { name: 'Send again' }).click();
+  await expect(page.getByText('Claude returned an empty answer for this file. Try again.')).toBeVisible();
+});
+
+test('keeps touch targets large on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Only phones and small tablets are used by touch.');
+  await openCity(page);
+  /** Links and buttons smaller than 44 by 44 pixels. Links inside a sentence are exempt. */
+  const tooSmall = (): Promise<string[]> => page.evaluate(() =>
+    [...document.querySelectorAll('button, a, summary, input')]
+      .filter((element) => element.checkVisibility() && !(element.matches('a') && element.closest('p')))
+      .map((element) => ({ name: element.getAttribute('aria-label') ?? element.textContent, box: element.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && (box.width < 43.5 || box.height < 43.5))
+      .map(({ name, box }) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`));
+  expect(await tooSmall()).toEqual([]);
+  for (const name of ['Find a file', 'Watch it grow', 'Map key', 'Settings', 'Save picture', 'Give me a tour']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    expect(await tooSmall()).toEqual([]);
+    await page.keyboard.press('Escape');
+  }
+  await selectFile(page, 'lib/response');
+  expect(await tooSmall()).toEqual([]);
+});
+
+test('makes room for the progress of a reload on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Panels do not cover the progress on wide screens.');
+  await mockGitHub(page, SMALL_REPO);
+  await openCity(page, '#/acme/widgets');
+  await page.getByRole('button', { name: 'Map key' }).click();
+  await page.route('https://api.github.com/**', () => { /* Never answers. */ });
+  await page.getByRole('button', { name: 'Reload from GitHub' }).click();
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Map key' })).toHaveCount(0);
+});
+
+test('keeps cards apart on a phone held sideways', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Wide screens have their own layout.');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openCity(page);
+  await expect(page.locator('.sign[data-shown="true"]').first()).toBeVisible();
+  const plate = await page.locator('.left-column').boundingBox();
+  const dial = await page.locator('.corner-card').boundingBox();
+  expect((plate?.y ?? 0) + (plate?.height ?? 0)).toBeLessThan(dial?.y ?? 0);
+});
+
+test('does not mistake pauses between frames for a slow device', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ ...(baseURL ? { baseURL } : {}), deviceScaleFactor: 2, reducedMotion: 'reduce', viewport: { width: 500, height: 420 } });
+  const page = await context.newPage();
+  await openCity(page);
+  await expect(page.locator('.sign[data-shown="true"]').first()).toBeVisible();
+  const sharpness = (): Promise<number> => page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth);
+  const before = await sharpness();
+  await page.locator('.stage').focus();
+  for (let press = 0; press < 40; press += 1) {
+    await page.keyboard.press(press % 2 ? 'ArrowLeft' : 'ArrowRight');
+    await page.waitForTimeout(150);
+  }
+  expect(await sharpness()).toBe(before);
+  await context.close();
+});
+
+for (const [hour, time] of [['day', '0.5'], ['dusk', '0.7'], ['night', '1']] as const) {
+  test(`has no accessibility violations by ${hour}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((value) => localStorage.setItem('repocity-time', value), time);
+    await mockGitHub(page, SMALL_REPO);
+    const check = async (state: string): Promise<void> => {
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map(({ id, nodes }) => `${state}: ${id} ${nodes.map(({ target }) => String(target)).join(', ')}`)).toEqual([]);
+    };
+    await openCity(page);
+    await check('overview');
+    const details = page.locator('.key-card summary');
+    if (await details.isVisible()) {
+      await details.click();
+      await check('open key card');
+    }
+    for (const name of ['Find a file', 'Give me a tour', 'Watch it grow', 'Map key', 'Settings', 'Save picture']) {
+      const button = page.getByRole('button', { name, exact: true });
+      if (!(await button.isVisible())) continue;
+      await button.click();
+      await check(name);
+      await page.keyboard.press('Escape');
+    }
+    await selectFile(page, 'lib/response');
+    await check('file');
+    await page.goto('/#/expressjs/express/file/nowhere.js');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await check('missing file');
+    await page.goto('/#/acme/widgets/pull/12');
+    await expect(page.getByRole('heading', { name: 'What to check' })).toBeVisible();
+    await check('pull request');
+    await page.goto('/#/acme/not-there');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await check('failed load');
+  });
+}

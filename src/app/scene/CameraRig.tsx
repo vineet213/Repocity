@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { MathUtils, Spherical, Vector3, type Box3, type PerspectiveCamera } from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { useReducedMotion } from '../lib/useMediaQuery.ts';
@@ -21,14 +21,18 @@ interface Flight { from: Shot; to: Shot; startedAt: number | null; seconds: numb
 
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
-interface Props { city: CityModel; selected: string | null; focus: readonly string[] | null }
+interface Props { city: CityModel; selected: string | null; focus: readonly string[] | null;
+  /** True while the camera shows the overview rather than something the visitor chose. */
+  isHome: RefObject<boolean>;
+}
 
-export function CameraRig({ city, selected, focus }: Props) {
+export function CameraRig({ city, selected, focus, isHome }: Props) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const domElement = useThree((state) => state.gl.domElement);
   const size = useThree((state) => state.size);
   const invalidate = useThree((state) => state.invalidate);
   const insets = useApp((state) => state.insets);
+  const isIntroduced = useApp((state) => state.isIntroduced);
   const view = useApp((state) => state.view);
   const reducedMotion = useReducedMotion();
 
@@ -36,10 +40,9 @@ export function CameraRig({ city, selected, focus }: Props) {
   const outline = useMemo(() => outlineOf(city), [city]);
   const controls = useRef<MapControls | null>(null);
   const flight = useRef<Flight | null>(null);
-  const isHome = useRef(true);
   const shift = useRef({ x: 0, y: 0 });
 
-  const frame = useMemo(() => frameFor(size, insets), [size, insets]);
+  const frame = useMemo(() => frameFor(size, insets, isIntroduced), [size, insets, isIntroduced]);
   const homeShot = (): Shot => frameOutline(outline, camera.fov, size, frame);
 
   useEffect(() => {
@@ -63,7 +66,7 @@ export function CameraRig({ city, selected, focus }: Props) {
       map.dispose();
       controls.current = null;
     };
-  }, [camera, domElement, bounds, invalidate, reducedMotion]);
+  }, [camera, domElement, bounds, invalidate, reducedMotion, isHome]);
 
   const fly = (to: Shot, seconds: number): void => {
     const map = controls.current;

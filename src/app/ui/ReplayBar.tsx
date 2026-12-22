@@ -4,6 +4,7 @@ import { useIsWide, useReducedMotion } from '../lib/useMediaQuery.ts';
 import { closeReplay, openReplay, scrubReplay, toggleReplay, useReplay, type Timeline } from '../state/replay.ts';
 import { useApp } from '../state/store.ts';
 import { CloseIcon, PauseIcon, PlayIcon } from './icons.tsx';
+import { useReturnFocus } from './useReturnFocus.ts';
 
 /** Replays the order in which today's files arrived. */
 export function ReplayBar({ timeline }: { timeline: Timeline }) {
@@ -13,6 +14,8 @@ export function ReplayBar({ timeline }: { timeline: Timeline }) {
   const isWide = useIsWide();
   const bar = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
+
+  useReturnFocus(bar);
 
   useEffect(() => {
     openReplay(timeline, !reducedMotion);
