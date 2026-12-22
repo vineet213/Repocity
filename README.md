@@ -82,12 +82,12 @@ RepoCity reads imports with its own small parsers. On the five built-in reposito
 - A GitHub token is optional. It stays in memory, goes only to `api.github.com`, and is gone when you reload.
 - AI explanations are optional and off by default. If you add your own Anthropic key, one file is sent to Anthropic each time you press the button, and never otherwise.
 - Repository content is untrusted, so it is shown as text and never run. The site ships a strict Content Security Policy.
-- There is no tracking and no server.
+- There is no tracking and no server. Your last three searches, the time of day and recently opened cities are kept in your browser only.
 
 ## Limits
 
 - Imports are read only for JavaScript, TypeScript and Python. Other files still appear as buildings.
-- GitHub allows 60 anonymous requests an hour, enough for about three live repositories. A token raises that.
+- GitHub allows 60 anonymous requests an hour, enough for about ten live repositories, with less commit history for each as it runs down. Repositories you opened in the last day load again without using it. A token raises that.
 - A city shows at most 2,500 files, and a live load reads at most 400 source files. The map key says what was left out.
 - Watch it grow shows today's files, not deleted ones, and works only for built-in cities.
 - Pull request impact uses the default branch, not the exact base commit.

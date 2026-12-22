@@ -193,8 +193,9 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.results-note { padding: var(--space-3) var(--space-3) var(--space-2); color: var(--ink-soft); font-size: var(--text-s); }
+.results-note { display: flex; align-items: center; justify-content: space-between; min-height: var(--target); padding: 0 var(--space-3); color: var(--ink-soft); font-size: var(--text-s); }
 .result {
+  align-content: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
@@ -357,13 +358,30 @@ noscript p { padding: var(--space-5); font-size: var(--text-l); }
 .status h2 { overflow-wrap: anywhere; }
 .status-failed h2 { color: var(--alert); }
 .status-target { font-family: var(--font-mono); font-size: var(--text-s); overflow-wrap: anywhere; }
-.steps { width: 100%; }
-.steps li { position: relative; display: flex; justify-content: space-between; padding: var(--space-1) 0 var(--space-2); color: var(--ink-soft); }
-.steps .step-current { color: var(--ink); font-weight: var(--weight-strong); }
-.step-count { font-size: var(--text-s); font-weight: var(--weight); font-variant-numeric: tabular-nums; }
+
+/* Above the cards, below the bar, so another repository can still be typed. */
+.loading-screen {
+  position: absolute;
+  z-index: 2;
+  inset: calc(var(--bar) + var(--hairline) + var(--safe-top)) 0 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: linear-gradient(var(--sky-high), var(--sky));
+  animation: cover-in 300ms var(--ease);
+}
+.loading-screen-leaving { opacity: 0; pointer-events: none; transition: opacity 600ms ease-out 120ms; }
+@keyframes cover-in { from { opacity: 0; } }
+.loading-content { display: grid; gap: var(--space-3); justify-items: center; width: min(100%, 420px); text-align: center; }
+.loading-content .name-plate { border-radius: var(--radius); }
+.loading-step { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+.skyline { width: min(100%, 300px); height: auto; margin-bottom: var(--space-3); }
+.skyline-plot { fill: var(--ink-soft); }
+.skyline-building { fill: var(--sign); transform: scaleY(0); transform-origin: 50% 100px; transition: transform 500ms var(--ease); }
+.skyline-risen .skyline-building { transform: none; }
 
 progress, meter { appearance: none; display: block; width: 100%; height: var(--space-1); border: 0; background: var(--line); }
-.steps progress { position: absolute; inset: auto 0 0; }
 progress::-webkit-progress-bar { background: var(--line); }
 progress::-webkit-progress-value { background: var(--link); transition: width var(--settle) var(--ease); }
 progress::-moz-progress-bar { background: var(--link); }
@@ -371,6 +389,10 @@ meter::-webkit-meter-inner-element { display: block; }
 meter::-webkit-meter-bar { height: var(--space-1); border: 0; border-radius: 0; background: var(--line); }
 meter::-webkit-meter-optimum-value { background: var(--link); }
 meter::-moz-meter-bar { background: var(--link); }
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-screen, .loading-screen-leaving, .skyline-building { animation: none; transition: none; }
+}
 
 /* Without a drawing there is nothing to zoom and no colours to explain. */
 .app:has(.stage-flat) :is(.zoom, .corner-card, .key-card) { display: none; }
@@ -400,6 +422,8 @@ meter::-moz-meter-bar { background: var(--link); }
   /* A sheet needs the space, and has its own close button. */
   .app:not([data-panel='none']) :is(.tools, .zoom, .corner-card, .place-details) { display: none; }
   .app:not([data-load='idle']) .place .other-cities { display: none; }
+  /* The message needs the room. */
+  .app:not([data-load='idle']) :is(.corner-card, .zoom) { display: none; }
 }
 
 /* A phone held sideways has room for the name and the dial. The key and the tour hold the rest. */

@@ -13,6 +13,8 @@ export interface LoadRequest {
   files: readonly string[];
   /** `ready` takes a city from this session or a bundled one when there is one; `github` always fetches. */
   source: 'ready' | 'github';
+  /** Asked for in the search box, so it belongs in the recent list once it opens. */
+  isSearched?: boolean;
 }
 
 type LoadState =

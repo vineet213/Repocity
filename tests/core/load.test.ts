@@ -79,10 +79,10 @@ describe('loadRepository', () => {
     expect(city.meta).toMatchObject({ ...REF, commitSha: SHA, description: 'An app', defaultBranch: 'main', source: 'live' });
     expect(city.files.map(({ path }) => path)).toEqual(['README.md', 'docs/café #1?.ts', 'empty.py', 'src/a.ts', 'src/main.ts']);
     expect(city.edges).toEqual([{ from: 'docs/café #1?.ts', to: 'src/a.ts' }, { from: 'src/main.ts', to: 'src/a.ts' }]);
-    expect(city.files.find(({ path }) => path === 'src/a.ts')).toMatchObject({ changes: 15, lines: 1, exports: ['a'], language: 'TypeScript' });
-    expect(city.coverage).toEqual({ treeTruncated: false, filesOmitted: 0, sourceFiles: 4, sourceFilesAnalysed: 4, commitsSampled: 15 });
+    expect(city.files.find(({ path }) => path === 'src/a.ts')).toMatchObject({ changes: 8, lines: 1, exports: ['a'], language: 'TypeScript' });
+    expect(city.coverage).toEqual({ treeTruncated: false, filesOmitted: 0, sourceFiles: 4, sourceFilesAnalysed: 4, commitsSampled: 8 });
 
-    expect(calls.filter(isApi)).toHaveLength(18);
+    expect(calls.filter(isApi)).toHaveLength(11);
     expect(calls.some(({ url }) => url.pathname.endsWith(commitSha(1))), 'merge commits are skipped').toBe(false);
     expect(calls.filter((call) => !isApi(call)).every(({ url }) => url.href.startsWith(`https://raw.githubusercontent.com/acme/app/${SHA}/`))).toBe(true);
     expect([...new Set(progress.map(({ stage }) => stage))]).toEqual(['repository', 'tree', 'history', 'sources', 'graph']);
@@ -157,22 +157,23 @@ describe('loadRepository', () => {
   });
 
   it('continues with the history it has when commit details are rate limited', async () => {
+    // A token asks for 30, more than are fetched at once.
     let served = 0;
     const { calls, result } = load({
       [`${REPO}/commits/:sha`]: () => {
         served += 1;
         return served <= 3 ? json({ files: [{ filename: 'src/a.ts' }] }) : json({}, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
       },
-    });
+    }, { token: TOKEN });
     const city = await result;
     expect(city.coverage.commitsSampled).toBe(3);
     expect(city.files.find(({ path }) => path === 'src/a.ts')?.changes).toBe(3);
     expect(city.edges).toHaveLength(2);
-    expect(calls.filter(isCommitDetail).length).toBeLessThan(15);
+    expect(calls.filter(isCommitDetail).length).toBeLessThan(30);
   });
 
-  it('does not start more commit requests than the quota allows', async () => {
-    const { calls, result } = load({ [TREE]: () => json(DEFAULT_ROUTES[TREE], { headers: { 'x-ratelimit-remaining': '2' } }) });
+  it('leaves most of a small quota for the next repositories', async () => {
+    const { calls, result } = load({ [TREE]: () => json(DEFAULT_ROUTES[TREE], { headers: { 'x-ratelimit-remaining': '14' } }) });
     expect((await result).coverage.commitsSampled).toBe(2);
     expect(calls.filter(isCommitDetail)).toHaveLength(2);
   });

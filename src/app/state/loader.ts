@@ -1,14 +1,18 @@
 import { loadPullRequest, loadRepository, type LoadOptions } from '../../core/github/load.ts';
 import type { ParsedInput } from '../../core/parseInput.ts';
 import { RepoCityError, type CitySnapshot } from '../../core/types.ts';
+import { addRecent } from '../lib/recent.ts';
 import { formatRoute, parseAddress, parseRoute, sameRepo, type Route } from '../lib/route.ts';
 import { BundledCityError, fetchBundledCity, fetchBundledIndex, type BundledCity } from '../lib/snapshots.ts';
-import { isWideScreen } from '../lib/useMediaQuery.ts';
-import { recallCity, rememberCity } from './cityCache.ts';
+import { readStoredCity, recallCity, rememberCity, storeCity } from './cityCache.ts';
 import { buildCity, buildPullCity } from './cityModel.ts';
 import { useApp, type LoadRequest } from './store.ts';
 
 const HOME: ParsedInput = { kind: 'repo', ref: { owner: 'expressjs', name: 'express' } };
+
+/** Long enough for the loading screen to cover the old city before the new one takes its place. */
+const COVER_MS = 420;
+const prefersStill = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 let current: AbortController | null = null;
 let bundledIndex: Promise<BundledCity[] | null> | null = null;
@@ -35,10 +39,10 @@ export async function load(request: LoadRequest): Promise<void> {
   current = controller;
   const { signal } = controller;
   const { target, files } = request;
+  const startedAt = performance.now();
   const hadToken = useApp.getState().githubToken !== '';
   useApp.setState({ load: { status: 'loading', request, progress: null } });
-  // On a phone, a sheet would cover the progress.
-  if (!isWideScreen()) useApp.setState({ panel: null, tour: null });
+  useApp.setState({ panel: null, tour: null, trail: [] });
 
   try {
     const options = loadOptions(request, signal);
@@ -48,7 +52,12 @@ export async function load(request: LoadRequest): Promise<void> {
     signal.throwIfAborted();
 
     const { city, pull } = pr ? buildPullCity(snapshot, pr) : { city: buildCity(snapshot), pull: null };
+    if (useApp.getState().city && !prefersStill.matches) {
+      await new Promise((resolve) => setTimeout(resolve, startedAt + COVER_MS - performance.now()));
+      signal.throwIfAborted();
+    }
     useApp.getState().showCity(city, pull);
+    if (request.isSearched) addRecent(snapshot.meta);
     showFile(files);
   } catch (error) {
     if (signal.aborted) return;
@@ -73,9 +82,15 @@ async function loadCity({ target: { ref }, source }: LoadRequest, options: LoadO
     if (!cities && sameRepo(ref, HOME.ref)) throw navigator.onLine ? new BundledCityError() : new RepoCityError('network', 'Offline');
     const bundled = cities?.find((city) => sameRepo(city, ref));
     if (bundled) return fetchBundledCity(bundled, signal);
+    const stored = await readStoredCity(ref);
+    if (stored) {
+      rememberCity(ref, stored);
+      return stored;
+    }
   }
   const snapshot = await loadRepository(ref, options);
   rememberCity(ref, snapshot);
+  void storeCity(ref, snapshot);
   return snapshot;
 }
 
@@ -109,19 +124,20 @@ export function openAddress(text: string): boolean {
   const hash = formatRoute(route.target, route.files[0]);
   // Unlike setting location.hash, this does not start a second load.
   if (window.location.hash !== hash) window.history.pushState(null, '', hash);
-  openRoute(route);
+  openRoute(route, true);
   return true;
 }
 
-function openRoute(route: Route): void {
+function openRoute(route: Route, isSearched = false): void {
   const { city, pull } = useApp.getState();
   if (city && !pull && route.target.kind === 'repo' && sameRepo(city.snapshot.meta, route.target.ref)) {
     // Another file in the city that is already standing.
     current?.abort();
     useApp.setState({ load: { status: 'idle' } });
     showFile(route.files);
+    if (isSearched) addRecent(city.snapshot.meta);
   } else {
-    void load({ ...route, source: 'ready' });
+    void load({ ...route, source: 'ready', isSearched });
   }
 }
 

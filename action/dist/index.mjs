@@ -1228,8 +1228,9 @@ async function runPool(items, limit, work) {
 }
 
 // src/core/github/load.ts
-var COMMIT_SAMPLE = 15;
+var COMMIT_SAMPLE = 8;
 var COMMIT_SAMPLE_WITH_TOKEN = 30;
+var REMAINING_SHARE = 6;
 var MAX_SOURCE_FILES = 400;
 var MAX_TOTAL_SOURCE_BYTES = 2e7;
 var MAX_TREE_ENTRIES = 2e5;
@@ -1299,7 +1300,7 @@ async function fetchEach(stage, items, report2, fetchOne) {
   });
 }
 async function sampleChanges(client, { owner, name }, commits, sampleSize, report2) {
-  const affordable = Math.min(sampleSize, client.remainingRequests() ?? sampleSize);
+  const affordable = Math.min(sampleSize, Math.floor((client.remainingRequests() ?? Infinity) / REMAINING_SHARE));
   const sample = commits.filter(({ isMerge }) => !isMerge).slice(0, affordable);
   const changes = /* @__PURE__ */ new Map();
   let commitsSampled = 0;

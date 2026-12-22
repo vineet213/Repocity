@@ -10,6 +10,7 @@ import { AddressForm } from './ui/AddressForm.tsx';
 import { SettingsButton, Tools, ZoomControls } from './ui/Controls.tsx';
 import { FilePanel } from './ui/FilePanel.tsx';
 import { Introduction } from './ui/Introduction.tsx';
+import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { LoadAnnouncement, LoadStatus } from './ui/LoadStatus.tsx';
 import { CompactKey, MapKeyCard, MapKeyPanel } from './ui/MapKey.tsx';
 import { NamePlate } from './ui/NamePlate.tsx';
@@ -55,6 +56,7 @@ export function App() {
       <main>
         <LoadAnnouncement />
         <Stage city={city} />
+        <LoadingScreen />
         <div className="left-column">
           {city && <NamePlate city={city} pull={pull} />}
           {!isWide && introduction}

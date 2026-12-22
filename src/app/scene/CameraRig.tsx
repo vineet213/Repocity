@@ -14,6 +14,7 @@ const FLIGHT_SECONDS = 0.9;
 /** Closest automatic view, as a share of the overview's distance. */
 const NEAREST_SHARE = 0.42;
 const OPENING_SECONDS = 4.8;
+const ARRIVAL_SECONDS = 1.8;
 const NUDGE_SECONDS = 0.25;
 const UP = new Vector3(0, 1, 0);
 
@@ -99,6 +100,15 @@ export function CameraRig({ city, selected, focus, isHome }: Props) {
     if (flight.current) flight.current.isOpening = true;
   };
 
+  /** A shorter approach for every city after the first. */
+  const glideIn = (): void => {
+    const home = homeShot();
+    const start = home.offset.clone().applyAxisAngle(UP, MathUtils.degToRad(16)).multiplyScalar(1.22);
+    isHome.current = true;
+    fly({ target: home.target, offset: start }, 0);
+    fly(home, ARRIVAL_SECONDS);
+  };
+
   // A new city starts from its overview.
   useEffect(() => {
     const map = controls.current;
@@ -110,7 +120,7 @@ export function CameraRig({ city, selected, focus, isHome }: Props) {
     camera.far = distance * 8;
     camera.updateProjectionMatrix();
     if (useAmbience.getState().isOpening) flyIn();
-    else flyHome(0);
+    else glideIn();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new city resets the camera
   }, [city]);
 

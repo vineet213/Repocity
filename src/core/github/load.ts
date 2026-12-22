@@ -18,8 +18,10 @@ export interface LoadOptions {
   history?: boolean;
 }
 
-const COMMIT_SAMPLE = 15;
+/** Each commit costs a request, and there are only 60 an hour without a token. */
+const COMMIT_SAMPLE = 8;
 const COMMIT_SAMPLE_WITH_TOKEN = 30;
+const REMAINING_SHARE = 6;
 const MAX_SOURCE_FILES = 400;
 const MAX_TOTAL_SOURCE_BYTES = 20_000_000;
 const MAX_TREE_ENTRIES = 200_000;
@@ -113,7 +115,8 @@ async function fetchEach<T>(stage: LoadStage, items: readonly T[], report: Repor
 async function sampleChanges(
   client: GitHubClient, { owner, name }: RepoRef, commits: readonly CommitInfo[], sampleSize: number, report: Report,
 ): Promise<{ changes: Map<string, number>; commitsSampled: number }> {
-  const affordable = Math.min(sampleSize, client.remainingRequests() ?? sampleSize);
+  // Spends a share of what is left, so a visitor's next repositories still load, with less history each time.
+  const affordable = Math.min(sampleSize, Math.floor((client.remainingRequests() ?? Infinity) / REMAINING_SHARE));
   // A merge repeats the files of the commits it brings in.
   const sample = commits.filter(({ isMerge }) => !isMerge).slice(0, affordable);
   const changes = new Map<string, number>();

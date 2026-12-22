@@ -1,23 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ParsedInput } from '../../core/parseInput.ts';
 import { showInvisible } from '../../core/pr/invisible.ts';
-import { RepoCityError, type LoadProgress, type LoadStage } from '../../core/types.ts';
+import { RepoCityError } from '../../core/types.ts';
 import { describeError } from '../lib/errorCopy.ts';
-import { formatCount, plural } from '../lib/format.ts';
+import { plural } from '../lib/format.ts';
 import { cancelLoad, load as startLoad } from '../state/loader.ts';
 import { useApp, type LoadRequest } from '../state/store.ts';
+import { STAGES } from './LoadingScreen.tsx';
 import { BundledCities } from './NamePlate.tsx';
 import { useReturnFocus } from './useReturnFocus.ts';
-
-const STAGES: readonly { stage: LoadStage; label: string }[] = [
-  { stage: 'repository', label: 'Repository' },
-  { stage: 'tree', label: 'List of files' },
-  { stage: 'history', label: 'Recent commits' },
-  { stage: 'sources', label: 'Source files' },
-  { stage: 'graph', label: 'Imports between files' },
-];
-
-const SLOW_AFTER_MS = 10_000;
 
 const nameOf = (target: ParsedInput): string =>
   `${target.ref.owner}/${target.ref.name}${target.kind === 'pull' ? `, pull request ${target.number}` : ''}`;
@@ -25,9 +16,9 @@ const nameOf = (target: ParsedInput): string =>
 export function LoadStatus() {
   const load = useApp((state) => state.load);
   switch (load.status) {
-    case 'loading': return <Loading key={nameOf(load.request.target)} target={load.request.target} progress={load.progress} />;
     case 'failed': return <Failed {...load} />;
     case 'missing-file': return <MissingFile path={load.path} />;
+    case 'loading':
     case 'idle': return null;
   }
 }
@@ -36,7 +27,7 @@ export function LoadStatus() {
 export function LoadAnnouncement() {
   const text = useApp(({ load, city, pull }) => {
     if (load.status === 'loading') {
-      const stage = STAGES.find((entry) => entry.stage === load.progress?.stage);
+      const stage = load.progress && STAGES[load.progress.stage];
       return `Loading ${nameOf(load.request.target)}${stage ? `: ${stage.label}` : ''}`;
     }
     if (load.status !== 'idle' || !city) return '';
@@ -44,46 +35,6 @@ export function LoadAnnouncement() {
     return `${meta.owner}/${meta.name}${pull ? ` with pull request ${pull.pr.number}` : ''} is ready, ${plural(files.length, 'file')}`;
   });
   return <p className="visually-hidden" role="status">{text}</p>;
-}
-
-function Loading({ target, progress }: { target: ParsedInput; progress: LoadProgress | null }) {
-  const card = useRef<HTMLElement>(null);
-  useReturnFocus(card);
-  const isSlow = useIsSlow(progress);
-  const current = STAGES.findIndex(({ stage }) => stage === progress?.stage);
-  return (
-    <section ref={card} className="status" aria-label="Loading">
-      <h2>Building {nameOf(target)}</h2>
-      {progress && (
-        <ol className="steps">
-          {STAGES.map(({ stage, label }, index) => {
-            const isCurrent = index === current;
-            const state = isCurrent ? 'current' : index < current ? 'done' : 'waiting';
-            return (
-              <li key={stage} className={`step step-${state}`}>
-                <span>{label}</span>
-                {isCurrent && progress.total > 1 && <span className="step-count">{formatCount(progress.done)} of {formatCount(progress.total)}</span>}
-                {state === 'done' && <span className="step-count">Done</span>}
-                {isCurrent && <progress max={Math.max(1, progress.total)} value={progress.done} aria-label={label} />}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {isSlow && <p className="quiet">This is taking longer than usual. It may be a slow connection or a large repository.</p>}
-      <button type="button" className="button" onClick={cancelLoad}>Cancel</button>
-    </section>
-  );
-}
-
-/** True when progress has not moved for a while. */
-function useIsSlow(progress: LoadProgress | null): boolean {
-  const [slowAt, setSlowAt] = useState<LoadProgress | null | undefined>(undefined);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSlowAt(progress), SLOW_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, [progress]);
-  return slowAt === progress;
 }
 
 function Failed({ request, error, hadToken }: { request: LoadRequest | null; error: unknown; hadToken: boolean }) {

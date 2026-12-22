@@ -8,7 +8,7 @@ export const NIGHT = 1;
 const DARK_FROM = 0.64;
 const SWEEP_SECONDS = 1.6;
 
-/** The only thing RepoCity ever stores. Tokens and keys never go here. */
+/** Tokens and keys are never stored, only this, the recent searches and cities already fetched. */
 const STORAGE_KEY = 'repocity-time';
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 const prefersStill = window.matchMedia('(prefers-reduced-motion: reduce)');

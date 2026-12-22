@@ -68,7 +68,7 @@ test('finds and selects a file with the keyboard alone', async ({ page }) => {
 test('says so when a search matches nothing', async ({ page }) => {
   await openCity(page);
   await page.keyboard.press('/');
-  await page.getByRole('combobox').fill('no-such-file');
+  await page.getByRole('combobox', { name: 'Part of a file name or path' }).fill('no-such-file');
   await expect(page.getByText('No path in this city contains “no-such-file”.', { exact: false })).toBeVisible();
 });
 
@@ -698,4 +698,40 @@ test('searches GitHub by name, and shows what it finds as text', async ({ page }
   await box.press('Enter');
   await expect(page).toHaveURL(/#\/acme\/widgets$/);
   await expect(page.getByRole('option')).toHaveCount(0);
+});
+
+test('covers the change of city, and remembers the last three searches', async ({ page }) => {
+  await openCity(page);
+  const box = page.getByRole('combobox', { name: /^Search GitHub/ });
+  for (const name of ['honojs/hono', 'pallets/flask', 'vuejs/core', 'Textualize/rich']) {
+    await box.fill(name);
+    await box.press('Enter');
+    await expect(page.getByRole('region', { name: 'Loading' })).toContainText(name);
+    await expect(announcement(page)).toContainText(`${name} is ready`);
+  }
+  await expect(page.getByRole('region', { name: 'Loading' })).toHaveCount(0);
+  await page.reload();
+  await expect(announcement(page)).toHaveText(/is ready/);
+  await box.focus();
+  await expect(page.getByRole('option')).toHaveText(['Textualize/rich', 'vuejs/core', 'pallets/flask']);
+  await box.press('ArrowDown');
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect(announcement(page)).toContainText('vuejs/core is ready');
+  await box.focus();
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(page.getByRole('option')).toHaveCount(0);
+});
+
+test('opens a repository again after a reload without asking GitHub', async ({ page }) => {
+  const github = await mockGitHub(page, SMALL_REPO);
+  await openCity(page, '#/acme/widgets');
+  await expect(announcement(page)).toContainText('acme/widgets is ready');
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('repocity-cities')).keys()).length)).toBe(1);
+  const asked = github.length;
+  await page.reload();
+  await expect(announcement(page)).toContainText('acme/widgets is ready');
+  expect(github.length).toBe(asked);
+  await page.getByRole('button', { name: 'Find a file' }).click();
+  await expect(page.getByRole('option').first()).toBeVisible();
 });

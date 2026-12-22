@@ -1,27 +1,31 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react';
-import type { FoundRepository } from '../../core/github/search.ts';
 import { showInvisible } from '../../core/pr/invisible.ts';
 import { formatCount } from '../lib/format.ts';
+import { clearRecent, readRecent } from '../lib/recent.ts';
 import { parseAddress } from '../lib/route.ts';
 import { useIsWide } from '../lib/useMediaQuery.ts';
 import { openAddress } from '../state/loader.ts';
 import { useRepositorySearch, type SearchState } from './useRepositorySearch.ts';
 
-/** Opens an address, or searches GitHub for anything that is not one. */
+interface Choice { owner: string; name: string; description?: string | null; stars?: number }
+
+/** Opens an address, or searches GitHub for anything that is not one. Before anyone types, it offers what was opened last. */
 export function AddressForm() {
   const [text, setText] = useState('');
   const [isInvalid, setIsInvalid] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   /** Null until someone points at a result. */
   const [picked, setPicked] = useState<number | null>(null);
+  const [recent, setRecent] = useState(readRecent);
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const isWide = useIsWide();
   const search = useRepositorySearch(text);
-  const found = search.status === 'done' ? search.found : [];
-  const showsResults = isOpen && search.status !== 'off';
+  const isBlank = text.trim() === '';
+  const found: readonly Choice[] = isBlank ? recent : search.status === 'done' ? search.found : [];
+  const showsResults = isOpen && (isBlank ? recent.length > 0 : search.status !== 'off');
   // Enter opens a complete address as typed. For anything else it takes the best match.
-  const active = picked ?? (parseAddress(text.trim()) ? -1 : 0);
+  const active = picked ?? (isBlank || parseAddress(text.trim()) ? -1 : 0);
 
   useEffect(() => {
     const closeOutside = (event: PointerEvent): void => {
@@ -43,9 +47,9 @@ export function AddressForm() {
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();
     const address = text.trim();
-    if (!address) return;
     const choice = found[active];
     if (choice) open(`${choice.owner}/${choice.name}`);
+    else if (!address) return;
     else if (search.status === 'off' || active === -1) open(address);
     else setIsOpen(true);
   };
@@ -60,7 +64,7 @@ export function AddressForm() {
   };
 
   return (
-    <form ref={form} className="address" onSubmit={submit} role="search" aria-label="Open a repository">
+    <form ref={form} className="address" onSubmit={submit} role="search" aria-label="Open a repository" onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setIsOpen(false); }}>
       <label className="visually-hidden" htmlFor={id}>Search GitHub, or enter owner/name or a GitHub URL</label>
       <input
         id={id}
@@ -80,15 +84,18 @@ export function AddressForm() {
         aria-describedby={isInvalid ? `${id}-problem` : undefined}
         value={text}
         onChange={(event) => { setText(event.target.value); setIsInvalid(false); setIsOpen(true); setPicked(null); }}
-        onFocus={() => setIsOpen(true)}
+        onFocus={() => { setRecent(readRecent()); setPicked(null); setIsOpen(true); }}
         onKeyDown={onKeyDown}
       />
       <button type="submit" className="button button-primary">Open</button>
       {isInvalid && <p id={`${id}-problem`} role="alert" className="address-problem">Not a GitHub address. Use owner/name, a repository URL or a pull request URL.</p>}
       {showsResults && (
         <div className="results">
-          <p className="results-note" role="status">{noteFor(search)}</p>
-          <ul id={`${id}-results`} role="listbox" aria-label="Repositories on GitHub">
+          <div className="results-note">
+            <p role="status">{isBlank ? 'Recent' : noteFor(search)}</p>
+            {isBlank && <button type="button" className="text-button" onClick={() => { clearRecent(); setRecent([]); }}>Clear</button>}
+          </div>
+          <ul id={`${id}-results`} role="listbox" aria-label={isBlank ? 'Recent repositories' : 'Repositories on GitHub'}>
             {found.map((repository, index) => (
               <Result
                 key={`${repository.owner}/${repository.name}`}
@@ -117,13 +124,13 @@ function noteFor(search: SearchState): string {
   }
 }
 
-interface ResultProps { id: string; repository: FoundRepository; isActive: boolean; onPoint: () => void; onPick: () => void }
+interface ResultProps { id: string; repository: Choice; isActive: boolean; onPoint: () => void; onPick: () => void }
 
 function Result({ id, repository: { owner, name, description, stars }, isActive, onPoint, onPick }: ResultProps) {
   return (
     <li id={id} role="option" aria-selected={isActive} className="result" onPointerMove={onPoint} onClick={onPick}>
       <span className="result-name"><span className="result-owner">{owner}/</span>{name}</span>
-      <span className="result-stars">{formatCount(stars)} {stars === 1 ? 'star' : 'stars'}</span>
+      {stars !== undefined && <span className="result-stars">{formatCount(stars)} {stars === 1 ? 'star' : 'stars'}</span>}
       {description && <span className="result-description">{showInvisible(description)}</span>}
     </li>
   );
