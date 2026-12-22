@@ -2,6 +2,8 @@ import { baseName, directoryOf, isIncidental, isSupport, isTest } from '../files
 import { isObject, parseJson, parseJsonWithComments, type JsonObject } from '../json.ts';
 import { compareText } from '../text.ts';
 
+/** Asks whether a file exists. May start to answer no once too much work has been done. */
+export type FileLookup = Pick<ReadonlySet<string>, 'has'>;
 export type Resolver = (importer: string, specifier: string) => string | null;
 
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.json', '.vue', '.svelte'];
@@ -119,7 +121,7 @@ function splitPackageName(specifier: string): { name: string; subpath: string } 
   return { name: parts.slice(0, length).join('/'), subpath: parts.slice(length).join('/') };
 }
 
-export function createScriptResolver(paths: ReadonlySet<string>, sources: ReadonlyMap<string, string>): Resolver {
+export function createScriptResolver(paths: FileLookup, sources: ReadonlyMap<string, string>): Resolver {
   const { baseUrl, aliases } = readPathConfig(sources);
   const packages = readWorkspacePackages(sources);
 

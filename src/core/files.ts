@@ -95,11 +95,22 @@ export function isSupport(path: string): boolean {
   return hasDirectory(path, SUPPORT_DIRECTORIES);
 }
 
+/** Half of a UTF-16 pair. It cannot be encoded, so building a URL from it throws. */
+const LONE_SURROGATE = /\p{Surrogate}/gu;
+
+function hasLoneSurrogate(value: string): boolean {
+  return value.search(LONE_SURROGATE) >= 0;
+}
+
+export function replaceLoneSurrogates(value: string): string {
+  return value.replace(LONE_SURROGATE, '\ufffd');
+}
+
 /** A normalised repo-relative path that cannot climb out of the repository. */
 export function isRepoPath(path: string): boolean {
   if (path === '' || path.length > MAX_PATH_LENGTH) return false;
   // eslint-disable-next-line no-control-regex -- control characters are exactly what is being rejected
-  if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (/[\u0000-\u001f\u007f]/.test(path) || hasLoneSurrogate(path)) return false;
   const parts = path.split('/');
   return parts.length <= MAX_PATH_DEPTH && parts.every((part) => part !== '' && part !== '.' && part !== '..');
 }

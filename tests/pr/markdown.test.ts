@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGraph } from '../../src/core/graph.ts';
 import { analyzePullRequest } from '../../src/core/pr/analyze.ts';
 import { inlineCode, plainText } from '../../src/core/pr/escape.ts';
+import { isMisleading } from '../../src/core/pr/invisible.ts';
 import { MAX_REPORT_CHARS, REPORT_MARKER, renderReportMarkdown } from '../../src/core/pr/markdown.ts';
 import type { PrReport } from '../../src/core/types.ts';
 import { file, pull } from './helpers.ts';
@@ -38,7 +39,7 @@ describe('hostile text', () => {
     };
     const markdown = render(payload);
     // The same directory structure, so both reports reach the same conclusions.
-    const harmless = render(payload.replace(/[^/]/gu, 'x'));
+    const harmless = render(payload.replace(/[^/]/gu, 'x').replace(/^x/, isMisleading(payload) ? '\u0001' : 'x'));
 
     // Everything outside code spans is byte for byte what a harmless pull request produces.
     expect(outsideCode(markdown)).toBe(outsideCode(harmless));
@@ -66,6 +67,39 @@ describe('hostile text', () => {
   });
 });
 
+describe('honest limits', () => {
+  it('does not say nothing needs attention when files are missing from the list', () => {
+    const pr = pull({ filesTruncated: true, files: [file('README.md', 1, 1)] });
+    const quiet: PrReport = { signals: [], changed: pr.files, impacted: [], impactKnown: true };
+    const markdown = renderReportMarkdown(pr, quiet);
+    expect(markdown).not.toContain('nothing needs attention');
+    expect(markdown).toContain('nothing found in the files that were checked');
+    expect(markdown).toContain('imports the listed ones');
+  });
+
+  it('says impact is unknown for languages it cannot read', () => {
+    const graph = createGraph([{ from: 'web/a.ts', to: 'web/b.ts' }]);
+    const render = (...paths: string[]): string => {
+      const pr = pull({ files: paths.map((path) => file(path)) });
+      return renderReportMarkdown(pr, analyzePullRequest(pr, graph));
+    };
+    const goOnly = render('pkg/server.go');
+    expect(goOnly).toContain('changes 1 file. Impact is unknown for 1 changed file in languages whose imports RepoCity cannot read.');
+    expect(goOnly).not.toContain('No other');
+    expect(render('pkg/server.go', 'ui/App.vue', 'web/b.ts'))
+      .toContain('1 other file depends on them, directly or indirectly. Impact is unknown for 2 changed files');
+    expect(render('web/b.ts')).not.toContain('Impact is unknown');
+    expect(render('web/b.ts')).toContain('importers in Vue, Svelte or other files are not listed');
+  });
+
+  it('renders very deep and very long paths within limits', () => {
+    const pr = pull({ files: [file(`src/${'d/'.repeat(2000)}end.ts`, 300)] });
+    const markdown = renderReportMarkdown(pr, analyzePullRequest(pr, null));
+    expect(markdown.length).toBeLessThan(3000);
+    expect(markdown).toContain('end.ts`');
+  });
+});
+
 describe('report', () => {
   it('leads with what needs attention', () => {
     const pr = pull({ body: '', files: [file('src/a.ts', 300), file('Dockerfile', 1)] });
@@ -81,7 +115,7 @@ describe('report', () => {
     const pr = pull({ title: 'Fix typo', files: [file('README.md', 1, 1)] });
     const markdown = renderReportMarkdown(pr, analyzePullRequest(pr, createGraph([])));
     expect(markdown).toContain('**RepoCity:** nothing needs attention');
-    expect(markdown).toContain('No other file was found that depends on them.');
+    expect(markdown).toContain('No other JavaScript, TypeScript or Python file was found that imports them.');
     expect(markdown).not.toContain('Impacted files');
   });
 

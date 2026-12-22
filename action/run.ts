@@ -7,7 +7,7 @@ import { parseEvent, readConfig, readToken, type Environment } from './config.ts
 import { loadImpact } from './impact.ts';
 import { createRunner, type Runner } from './runner.ts';
 
-export interface Host {
+interface Host {
   env: Environment;
   fetch: typeof globalThis.fetch;
   write: (line: string) => void;

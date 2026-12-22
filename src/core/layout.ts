@@ -4,6 +4,12 @@ import type { Building, CityLayout, District, FileNode } from './types.ts';
 
 export const MAX_CITY_FILES = 2500;
 
+/**
+ * Above this, chains of folders that hold nothing but one folder are drawn as their last folder.
+ * What remains is fewer than two folders per file.
+ */
+const MAX_DISTRICTS = 2 * MAX_CITY_FILES;
+
 const CITY_SIZE = 100;
 const STREET = 1.1;
 const MAX_FOOTPRINT = 12;
@@ -67,6 +73,19 @@ function buildTree(files: readonly FileNode[]): Folder {
     folder.files.push(file);
   }
   return root;
+}
+
+function countFolders(folder: Folder): number {
+  return [...folder.folders.values()].reduce((sum, child) => sum + countFolders(child), 1);
+}
+
+function collapseChains(folder: Folder): void {
+  for (const [name, child] of folder.folders) {
+    let last = child;
+    while (last.files.length === 0 && last.folders.size === 1) last = [...last.folders.values()][0] ?? last;
+    folder.folders.set(name, last);
+    collapseChains(last);
+  }
 }
 
 function lotsOf(folder: Folder): Lot[] {
@@ -161,6 +180,8 @@ export function layoutCity(files: readonly FileNode[]): CityLayout {
   };
 
   const half = CITY_SIZE / 2;
-  placeFolder(buildTree(files), { x: -half, z: -half, width: CITY_SIZE, depth: CITY_SIZE }, 0);
+  const root = buildTree(files);
+  if (countFolders(root) > MAX_DISTRICTS) collapseChains(root);
+  placeFolder(root, { x: -half, z: -half, width: CITY_SIZE, depth: CITY_SIZE }, 0);
   return { buildings, districts, width: CITY_SIZE, depth: CITY_SIZE };
 }

@@ -1,5 +1,6 @@
 import { baseName } from '../files.ts';
 import { isManifest } from './dependencies.ts';
+import { withoutInvisible } from './invisible.ts';
 import { kindOf } from './paths.ts';
 
 const AUTH_WORDS = new Set([
@@ -50,13 +51,15 @@ const CATEGORIES: readonly { label: string; matches: (path: string) => boolean }
   { label: 'dependency manifests', matches: isManifest },
 ];
 
-export interface SensitiveMatch { label: string; paths: string[] }
+interface SensitiveMatch { label: string; paths: string[] }
 
 /** Each path is reported once, under the first category it matches. */
 export function findSensitive(paths: readonly string[]): SensitiveMatch[] {
   const byLabel = new Map<string, string[]>();
   for (const path of paths) {
-    const category = CATEGORIES.find((candidate) => candidate.matches(path));
+    // A hidden character must not keep a path from being recognised.
+    const visible = withoutInvisible(path);
+    const category = CATEGORIES.find((candidate) => candidate.matches(visible));
     if (!category) continue;
     byLabel.set(category.label, [...(byLabel.get(category.label) ?? []), path]);
   }

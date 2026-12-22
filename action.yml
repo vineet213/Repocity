@@ -12,7 +12,7 @@ inputs:
     description: Set to "false" to write only the job summary.
     default: 'true'
   fail-on:
-    description: Set to "warn" to fail the job when the report contains a warning. "none" never fails because of findings.
+    description: Set to "warn" to fail the job when the report contains a warning. "none" never fails because of findings. Drafts are not judged on description, tests, scope or size, so add ready_for_review to the workflow event types. An incomplete file list always counts as a warning. This is a reminder, not a security gate: an author can satisfy most checks without solving the problem.
     default: none
 outputs:
   warnings:

@@ -1,12 +1,7 @@
+import { showInvisible } from './invisible.ts';
+
 const MAX_CODE_CHARS = 160;
 const MAX_TEXT_CHARS = 400;
-
-/** Control, bidi, zero-width and other characters that render as nothing or reorder what surrounds them. */
-const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
-
-function showInvisible(text: string): string {
-  return text.replace(INVISIBLE, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`);
-}
 
 /** Keeps both ends, because the file name is usually the useful part of a path. */
 function shorten(text: string, limit: number): string {

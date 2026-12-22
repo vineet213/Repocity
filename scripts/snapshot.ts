@@ -2,6 +2,7 @@
  * Builds a city from a local git clone, without the GitHub API and without running repository code.
  * Usage: npm run snapshot -- <local clone path> owner/name [out.json]
  */
+import { isUtf8 } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -17,39 +18,78 @@ import type { CitySnapshot } from '../src/core/types.ts';
 
 const COMMIT_SAMPLE = 200;
 const MAX_GIT_OUTPUT = 256 * 1024 * 1024;
+/** Settings in the clone can name programs to run or servers to contact. These win over them. */
+const SAFE_CONFIG = ['-c', 'protocol.allow=never', '-c', 'core.fsmonitor=false'];
+const SAFE_ENVIRONMENT = { GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' };
+/** Starts a commit in the log. Git paths never begin with a slash, so no file name can imitate it. */
+const COMMIT_MARK = '//';
 const run = promisify(execFile);
 
-type Git = (...args: string[]) => Promise<string>;
+type Git = (...args: string[]) => Promise<Buffer>;
 
 function openClone(path: string): Git {
   return async (...args) => {
-    const { stdout } = await run('git', ['-C', path, ...args], { maxBuffer: MAX_GIT_OUTPUT, encoding: 'utf8' });
+    const { stdout } = await run('git', [...SAFE_CONFIG, '-C', path, ...args], {
+      maxBuffer: MAX_GIT_OUTPUT, encoding: 'buffer', env: { ...process.env, ...SAFE_ENVIRONMENT },
+    });
     return stdout;
   };
+}
+
+function splitRecords(output: Buffer): Buffer[] {
+  const records: Buffer[] = [];
+  for (let start = 0; start < output.length;) {
+    const end = output.indexOf(0, start);
+    records.push(output.subarray(start, end < 0 ? output.length : end));
+    start = end < 0 ? output.length : end + 1;
+  }
+  return records;
+}
+
+/**
+ * Git file names are bytes. Two names that are not UTF-8 can decode to the same text, so they
+ * become the empty path, which the city leaves out and counts as omitted.
+ */
+function decodeRecord(record: Buffer, prefixLength = 0): { prefix: string; path: string } {
+  const path = record.subarray(prefixLength);
+  return { prefix: record.toString('latin1', 0, prefixLength), path: isUtf8(path) ? path.toString('utf8') : '' };
 }
 
 interface TreeFile extends SourceEntry { blob: string }
 
 async function listFiles(git: Git, commit: string): Promise<TreeFile[]> {
-  const records = (await git('ls-tree', '-r', '-l', '-z', commit)).split('\0');
-  return records.flatMap((record): TreeFile[] => {
-    const match = /^100(?:644|755) blob ([0-9a-f]+) +(\d+)\t(.+)$/s.exec(record);
-    return match ? [{ blob: match[1] ?? '', size: Number(match[2]), path: match[3] ?? '' }] : [];
+  return splitRecords(await git('ls-tree', '-r', '-l', '-z', commit)).flatMap((record): TreeFile[] => {
+    const { prefix, path } = decodeRecord(record, record.indexOf('\t') + 1);
+    const [, blob, size] = /^100(?:644|755) blob ([0-9a-f]+) +(\S+)\t$/.exec(prefix) ?? [];
+    if (blob === undefined) return [];
+    // Partial clones lack some contents, and git prints a word where the size should be.
+    if (!/^\d+$/.test(size ?? '')) throw new Error('This clone is missing file contents. Clone again without --filter.');
+    return [{ blob, size: Number(size), path }];
   });
 }
 
 async function countChanges(git: Git, commit: string): Promise<{ changes: Map<string, number>; commitsSampled: number }> {
-  const isShallow = (await git('rev-parse', '--is-shallow-repository')).trim() === 'true';
-  const log = await git('log', '--no-merges', `--max-count=${COMMIT_SAMPLE}`, '--name-only', '-z', '--format=%x01%P%x02', commit);
+  const isShallow = (await git('rev-parse', '--is-shallow-repository')).toString().trim() === 'true';
+  const log = await git(
+    'log', '--no-show-signature', '--no-merges', `--max-count=${COMMIT_SAMPLE}`, '--name-only', '-z', `--format=${COMMIT_MARK}%P`, commit,
+  );
   const changes = new Map<string, number>();
   let commitsSampled = 0;
-  for (const record of log.split('\u0001').slice(1)) {
-    const [parents = '', names = ''] = record.split('\u0002');
-    // At the edge of a shallow clone git cannot see the parent, and lists every file as new.
-    if (isShallow && parents === '') continue;
-    commitsSampled += 1;
-    const paths = new Set(names.split('\0').map((name) => name.replace(/^\n/, '')).filter((name) => name !== ''));
-    for (const path of paths) changes.set(path, (changes.get(path) ?? 0) + 1);
+  let isCounted = false;
+  let isFirstName = false;
+  for (const record of splitRecords(log)) {
+    const { path } = decodeRecord(record);
+    if (path.startsWith(COMMIT_MARK)) {
+      // At the edge of a shallow clone git cannot see the parent, and lists every file as new.
+      isCounted = !(isShallow && path === COMMIT_MARK);
+      if (isCounted) commitsSampled += 1;
+      isFirstName = true;
+      continue;
+    }
+    // Git puts a line break between the commit and its first file.
+    const name = isFirstName ? path.replace(/^\n/, '') : path;
+    isFirstName = false;
+    if (isCounted) changes.set(name, (changes.get(name) ?? 0) + 1);
   }
   return { changes, commitsSampled };
 }
@@ -60,29 +100,41 @@ function readDescription(sources: ReadonlyMap<string, string>, pyproject: string
   return /^description = "([^"\\\n]{1,1000})"\s*$/m.exec(pyproject ?? '')?.[1] ?? null;
 }
 
+async function readDefaultBranch(git: Git): Promise<string> {
+  try {
+    return (await git('symbolic-ref', '--short', 'HEAD')).toString().trim();
+  } catch {
+    // A detached HEAD, as CI checkouts have, is on no branch.
+    return 'HEAD';
+  }
+}
+
 async function buildSnapshot(clonePath: string, owner: string, name: string): Promise<CitySnapshot> {
   const git = openClone(clonePath);
-  const commitSha = (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim();
+  const commitSha = (await git('rev-parse', '--verify', 'HEAD^{commit}')).toString().trim();
   const entries = await listFiles(git, commitSha);
   const { changes, commitsSampled } = await countChanges(git, commitSha);
 
-  const blobs = new Map(entries.map(({ path, blob }) => [path, blob]));
-  const show = (path: string): Promise<string> => git('show', blobs.get(path) ?? `${commitSha}:${path}`);
+  /** Null for binary files. TextDecoder also drops a byte order mark, as it does on the site. */
+  const read = async ({ blob }: TreeFile): Promise<string | null> => {
+    const content = await git('cat-file', 'blob', blob);
+    return content.includes(0) ? null : new TextDecoder().decode(content);
+  };
   const sources = new Map<string, string>();
   // Unlike the site, a local clone has no request budget, so every eligible source file is read.
-  await runPool(selectSources(entries, changes, MAX_CITY_FILES), 8, async ({ path }) => {
-    const source = await show(path);
-    if (Buffer.byteLength(source) <= MAX_SOURCE_BYTES && !source.includes('\0')) sources.set(path, source);
+  await runPool(selectSources(entries, changes, MAX_CITY_FILES), 8, async (file) => {
+    const source = await read(file);
+    if (source !== null) sources.set(file.path, source);
     return true;
   });
-  const pyproject = blobs.has('pyproject.toml') ? await show('pyproject.toml') : null;
+  const pyproject = entries.find(({ path, size }) => path === 'pyproject.toml' && size <= MAX_SOURCE_BYTES);
 
   return assembleCity({
     meta: {
       owner,
       name,
-      description: readDescription(sources, pyproject),
-      defaultBranch: (await git('symbolic-ref', '--short', 'HEAD')).trim(),
+      description: readDescription(sources, pyproject ? await read(pyproject) : null),
+      defaultBranch: await readDefaultBranch(git),
       commitSha,
       stars: null,
       source: 'snapshot',

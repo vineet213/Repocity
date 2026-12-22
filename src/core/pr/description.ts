@@ -1,4 +1,4 @@
-export type DescriptionState = 'empty' | 'template' | 'no-reason' | 'explained';
+type DescriptionState = 'empty' | 'template' | 'no-reason' | 'explained';
 
 /** Enough to judge a description; keeps the work bounded for huge bodies. */
 const MAX_BODY_CHARS = 20_000;

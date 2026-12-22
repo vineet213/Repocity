@@ -108,6 +108,22 @@ describe('layoutCity', () => {
   });
 });
 
+describe('district count', () => {
+  it('draws every folder of an ordinary repository', () => {
+    const { districts } = layoutCity([fileNode('src/main/java/App.java')]);
+    expect(districts.map(({ path }) => path)).toEqual(['', 'src', 'src/main', 'src/main/java']);
+  });
+
+  it('joins chains of single folders when there would be too many', () => {
+    const files = Array.from({ length: MAX_CITY_FILES }, (_, index) => fileNode(`r${index}/${'a/'.repeat(62)}x.ts`));
+    const { buildings, districts } = layoutCity(files);
+    expect(buildings).toHaveLength(files.length);
+    expect(districts.length).toBeLessThanOrEqual(2 * MAX_CITY_FILES);
+    const paths = new Set(districts.map(({ path }) => path));
+    expect(buildings.every(({ path }) => paths.has(parentOf(path)))).toBe(true);
+  });
+});
+
 describe('selectCityFiles', () => {
   it('drops generated and non-code files before source files, and small ones before large ones', () => {
     const files = [

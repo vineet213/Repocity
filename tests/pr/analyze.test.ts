@@ -46,7 +46,7 @@ describe('realistic pull requests', () => {
     {
       name: 'large revert',
       pr: { title: 'Revert "New billing engine"', body: 'Reverts acme/app#41', files: [file('src/billing/engine.ts', 100, 1500)] },
-      expected: [],
+      expected: ['tests:warn', 'size:warn'],
     },
     {
       name: 'draft in progress',
@@ -95,6 +95,146 @@ describe('realistic pull requests', () => {
     const human = analyzePullRequest(pull({ body: '', files, author: 'octocat' }), null);
     const bot = analyzePullRequest(pull({ body: '', files, author: 'some-agent[bot]' }), null);
     expect(bot).toEqual(human);
+  });
+});
+
+describe('fail-on: warn', () => {
+  const warns = (files: PullRequest['files'], graph = createGraph([])) =>
+    analyzePullRequest(pull({ files }), graph).signals.some(({ level }) => level === 'warn');
+
+  const failing: [string, PullRequest['files']][] = [
+    ['untested source', [file('src/pay.ts', 300, 0)]],
+    ['unrelated areas', [...'abcde'].map((area) => file(`packages/${area}/src/x.ts`, 30, 0))],
+    ['size', [file('docs/all.md', 1500, 0)]],
+    ['build output', [file('dist/x.js', 9, 0)]],
+    ['hidden characters', [file('src/a\u202Eb.md', 1, 0)]],
+  ];
+  const fillers = [
+    'zz/a\tb.txt', 'a\tb.md', 'notes.txt', 'logo.png', 'README.md', 'package-lock.json', '.github/workflows/x.yml',
+    'src/\u202Ex.ts', `${'d/'.repeat(500)}x.txt`, 'vendor/x.go',
+  ];
+
+  it.each(failing)('%s still warns whatever one file is added', (_name, files) => {
+    const graph = createGraph([...'abcde'].map((area) => ({ from: 'app.ts', to: `packages/${area}/src/x.ts` })));
+    expect(warns(files, graph)).toBe(true);
+    for (const filler of fillers) expect([filler, warns([...files, file(filler, 1, 0)], graph)]).toEqual([filler, true]);
+  });
+
+  it('accepts any source file as the source of build output, because paths cannot show which one it is', () => {
+    expect(warns([file('dist/x.js', 9, 0), file('src/x.ts', 1, 0)])).toBe(false);
+  });
+
+  it('cannot be avoided by burying the change under small edits', () => {
+    const areas = [...'abcde'].map((area) => file(`packages/${area}/src/x.ts`, 30, 0));
+    const graph = createGraph(areas.map(({ path }) => ({ from: 'app.ts', to: path })));
+    const small = Array.from({ length: 40 }, (_, i) => file(`packages/a/src/small${i}.ts`, 1, 0));
+    expect(find(analyzePullRequest(pull({ files: [...areas, ...small] }), graph), 'scope').level).toBe('warn');
+  });
+});
+
+describe('hidden characters', () => {
+  const sensitive = (paths: string[], status: 'modified' | 'removed' = 'modified') =>
+    find(analyzePullRequest(pull({ files: paths.map((path) => file(path, 1, 0, status)) }), null), 'sensitive');
+
+  it.each(['src/a\tb.ts', 'src/a\u007F.ts', 'src/gpj.\u202Ets', 'src/a\u200B.ts', 'src/a\u2028.ts', 'src/a\uD800.ts'])('warns about %j', (path) => {
+    expect(sensitive([path])).toMatchObject({ level: 'warn', evidence: [path] });
+  });
+
+  it.each(['src/\u{1F468}\u200D\u{1F4BB}.ts', 'src/\u2764\uFE0F.md', 'docs/\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.md', 'src/caf\u00E9.ts'])('accepts %j', (path) => {
+    expect(sensitive([path]).level).toBe('ok');
+  });
+
+  it('still recognises what the file is', () => {
+    const signal = sensitive(['.github/work\u200Bflows/deploy.yml', 'src/au\tth/x.ts']);
+    expect(signal.detail).toContain('Touches CI workflows or actions, authentication or permissions.');
+  });
+
+  it('still expects tests for source with a disguised extension', () => {
+    const report = analyzePullRequest(pull({ files: [file('src/pay.t\u200Bs', 300, 0)] }), null);
+    expect(find(report, 'tests').level).toBe('warn');
+  });
+
+  it('does not warn when the file is being deleted', () => {
+    expect(sensitive(['src/a\tb.ts'], 'removed').level).toBe('ok');
+  });
+});
+
+describe('incomplete file lists', () => {
+  const listed = (files: PullRequest['files'], overrides: Partial<PullRequest> = {}) =>
+    analyzePullRequest(pull({ files, filesTruncated: true, ...overrides }), null);
+
+  it('always warns, also for drafts, so filler files cannot hide a change', () => {
+    const files = Array.from({ length: 1000 }, (_, i) => file(`docs/a${i}.md`, 0, 0, 'renamed'));
+    for (const draft of [false, true]) {
+      expect(find(listed(files, { draft }), 'size')).toMatchObject({ level: 'warn', title: 'Not every changed file was checked' });
+    }
+  });
+
+  it('never claims that something is absent from the whole change', () => {
+    const { signals } = listed([file('docs/a.md', 1, 0)]);
+    for (const { id, title, detail } of signals.filter((signal) => signal.id !== 'description')) {
+      expect([id, `${title} ${detail}`]).toEqual([id, expect.stringMatching(/listed/)]);
+      expect(`${title}.`).not.toMatch(/^(No sensitive paths|No tests expected|No generated files to check|Scope looks focused)\.$/);
+    }
+  });
+
+  it('keeps the tests check on', () => {
+    const signal = find(listed([file('src/a.ts', 300, 0)]), 'tests');
+    expect(signal.level).toBe('warn');
+    expect(signal.detail).toContain('among the listed files');
+  });
+
+  it('does not accuse build output whose source may be unlisted', () => {
+    expect(find(listed([file('dist/a.js')]), 'generated')).toMatchObject({ level: 'ok', title: 'Generated files not checked' });
+  });
+});
+
+describe('reverts', () => {
+  const big = [file('src/pay.ts', 3000, 0)];
+  const description = (title: string, body: string) => find(analyzePullRequest(pull({ title, body, files: big }), null), 'description').level;
+
+  it('excuses only the form GitHub writes', () => {
+    expect(description('Revert "New engine"', '')).toBe('ok');
+    expect(description('Undo engine', 'Reverts acme/app#41')).toBe('ok');
+    expect(description('Revert-proof payments', '')).toBe('warn');
+    expect(description('Revert the engine', '')).toBe('warn');
+  });
+
+  it('keeps every other check on', () => {
+    const files = [...big, file('Dockerfile', 1, 0)];
+    expect(raised(analyzePullRequest(pull({ title: 'Revert "x"', body: '', files }), null))).toEqual(['tests:warn', 'size:warn', 'sensitive:note']);
+  });
+});
+
+describe('dependency files', () => {
+  const dependency = (...files: PullRequest['files']) => raised(analyzePullRequest(pull({ files }), null));
+
+  it('keeps the note when a manifest changes alone or gains lines', () => {
+    expect(dependency(file('package.json', 1, 1))).toEqual(['sensitive:note']);
+    expect(dependency(file('package.json', 2, 1), file('package-lock.json', 9, 9))).toEqual(['sensitive:note']);
+    expect(dependency(file('package.json', 1, 1), file('package-lock.json', 9, 9))).toEqual([]);
+  });
+});
+
+describe('wording', () => {
+  const detail = (id: Parameters<typeof find>[1], overrides: Partial<PullRequest>) => find(analyzePullRequest(pull(overrides), null), id);
+
+  it('mentions a lockfile only when there is one', () => {
+    expect(detail('generated', { files: [file('src/a.snap')] }).detail).toBe('No lockfile or build output was added or edited.');
+    expect(detail('generated', { files: [file('package.json'), file('yarn.lock')] }).detail).toContain('No lockfile changed without');
+  });
+
+  it('does not call a large change insubstantial', () => {
+    expect(detail('scope', { files: [file('src/a.ts', 5000)] }).detail).toBe('Fewer than 3 areas have 10 or more changed source lines.');
+  });
+
+  it('says "wait" only for drafts', () => {
+    expect(detail('description', { body: '', draft: true }).title).toBe('Description can wait');
+    expect(detail('description', { body: '', files: [file('src/a.ts', 1, 1)] }).title).toBe('Description not required');
+  });
+
+  it('does not vouch for the description', () => {
+    expect(detail('description', { body: 'because reasons' }).detail).toContain('Whether it is accurate is not checked');
   });
 });
 
@@ -161,10 +301,15 @@ describe('tests', () => {
     expect(find(report, 'tests')).toMatchObject({ level: 'warn', evidence: ['src/a.test.ts', 'src/a.ts'] });
   });
 
-  it('makes no claim when the file list is incomplete', () => {
-    const report = analyzePullRequest(pull({ files: [file('src/a.ts', 300, 0)], filesTruncated: true }), null);
-    expect(find(report, 'tests').level).toBe('ok');
-    expect(find(report, 'size').detail).toContain('At least 300 lines');
+  it('warns about untested source even when a tested file changes with it', () => {
+    const graph = createGraph([{ from: 'tests/util.test.ts', to: 'src/util.ts' }]);
+    const report = analyzePullRequest(pull({ files: [file('src/pay.ts', 300, 0), file('src/util.ts', 1, 0)] }), graph);
+    expect(find(report, 'tests').level).toBe('warn');
+  });
+
+  it('does not count a test file that was only moved', () => {
+    const report = analyzePullRequest(pull({ files: [file('src/pay.ts', 300, 0), file('tests/x.test.ts', 0, 0, 'renamed')] }), null);
+    expect(find(report, 'tests').level).toBe('warn');
   });
 });
 

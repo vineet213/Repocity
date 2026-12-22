@@ -79,7 +79,7 @@ async function findOwnComment(target: CommentTarget, commentsPath: string): Prom
   throw new Error('This pull request has too many comments to find the previous report.');
 }
 
-export type CommentResult = 'created' | 'updated' | 'unchanged';
+type CommentResult = 'created' | 'updated' | 'unchanged';
 
 export async function upsertComment(target: CommentTarget, body: string): Promise<CommentResult> {
   const issues = `/repos/${encodeURIComponent(target.repository.owner)}/${encodeURIComponent(target.repository.name)}/issues`;

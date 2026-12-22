@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { run } from '../../action/run.ts';
+import { createRunner } from '../../action/runner.ts';
 import { REPORT_MARKER } from '../../src/core/pr/markdown.ts';
 
 /** As long as the installation tokens GitHub has issued since October 2026. */
@@ -10,7 +11,7 @@ const TOKEN = `ghs_123_${'a'.repeat(170)}.${'b'.repeat(170)}.${'c'.repeat(170)}`
 const SHA = 'a'.repeat(40);
 const API = 'https://api.github.com';
 
-interface Call { method: string; url: string; body: string; authorization: string | null }
+interface Call { method: string; url: string; body: string; authorization: string | null; init: RequestInit | undefined }
 type Route = (call: Call) => Response | undefined;
 
 const json = (value: unknown, status = 200): Response => Response.json(value, { status });
@@ -38,9 +39,9 @@ const world: Route = ({ url, method }) => {
   return undefined;
 };
 
-async function runAction(route: Route = () => undefined, env: Record<string, string> = {}, isPrivate = false) {
+async function runAction(route: Route = () => undefined, env: Record<string, string> = {}, { isPrivate = false, base = 'main' } = {}) {
   const files = { event: join(directory, 'event'), output: join(directory, 'output'), summary: join(directory, 'summary') };
-  await writeFile(files.event, JSON.stringify({ pull_request: { number: 5, base: { ref: 'main' } }, repository: { private: isPrivate } }));
+  await writeFile(files.event, JSON.stringify({ pull_request: { number: 5, base: { ref: base } }, repository: { private: isPrivate } }));
   await writeFile(files.output, '');
   await writeFile(files.summary, '');
   let log = '';
@@ -52,7 +53,7 @@ async function runAction(route: Route = () => undefined, env: Record<string, str
     fetch: async (input, init) => {
       const call: Call = {
         url: String(input), method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : '',
-        authorization: new Headers(init?.headers).get('authorization'),
+        authorization: new Headers(init?.headers).get('authorization'), init,
       };
       calls.push(call);
       return route(call) ?? world(call) ?? json({}, 404);
@@ -65,6 +66,14 @@ async function runAction(route: Route = () => undefined, env: Record<string, str
 const writes = (): Call[] => calls.filter(({ method }) => method !== 'GET');
 const comments = (...list: unknown[]): Route => ({ url, method }) =>
   (url.includes('/issues/5/comments') && method === 'GET' ? json(list) : undefined);
+
+describe('workflow commands', () => {
+  it('keeps a message on one line, so it cannot start another command', () => {
+    const lines: string[] = [];
+    createRunner({}, (line) => { lines.push(line); }).warning('50%\r\n::add-mask::x\n::error::y');
+    expect(lines).toEqual(['::warning::50%25%0D%0A::add-mask::x%0A::error::y\n']);
+  });
+});
 
 describe('action', () => {
   it('creates a comment, a summary and outputs', async () => {
@@ -150,7 +159,7 @@ describe('action', () => {
   });
 
   it('does not request private source files', async () => {
-    const { exitCode, summary } = await runAction(undefined, {}, true);
+    const { exitCode, summary } = await runAction(undefined, {}, { isPrivate: true });
     expect(exitCode).toBe(0);
     expect(summary).toContain('public repositories only');
     expect(calls.some(({ url }) => url.startsWith('https://raw.'))).toBe(false);
@@ -161,6 +170,60 @@ describe('action', () => {
     expect(exitCode).toBe(1);
     expect(log).toContain('::error::RepoCity could not create a report.');
     expect(writes()).toEqual([]);
+  });
+
+  it('bounds every comment request and refuses redirects', async () => {
+    await runAction();
+    const requests = calls.filter(({ url }) => url.includes('/issues/') || url.endsWith('/user'));
+    expect(requests).toHaveLength(3);
+    for (const { init } of requests) {
+      expect(init?.redirect).toBe('error');
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+    }
+  });
+
+  it('gives up instead of adding a duplicate when the comment list is too long', async () => {
+    const page = Array.from({ length: 100 }, (_, id) => ({ id: id + 1, body: 'hi', user: { login: 'octocat' } }));
+    const { exitCode, log } = await runAction(comments(...page));
+    expect(exitCode).toBe(0);
+    expect(calls.filter(({ url }) => url.includes('/comments?'))).toHaveLength(30);
+    expect(writes()).toEqual([]);
+    expect(log).toContain('::warning::');
+  });
+
+  it('uses a new output delimiter every time', async () => {
+    const delimiter = async (): Promise<string | undefined> => /^warnings<<(\S+)/.exec((await runAction()).output)?.[1];
+    const first = await delimiter();
+    expect(first).toBeDefined();
+    expect(await delimiter()).not.toBe(first);
+  });
+
+  it('says when the map covers only part of the sources', async () => {
+    const partial = await runAction(({ url }) => (url.endsWith('/src/util.ts') ? json({}, 404) : undefined));
+    expect(partial.summary).toContain('The map covers 1 of at least 2 source files');
+    expect((await runAction()).summary).not.toContain('The map covers');
+  });
+
+  it('says when the pull request targets another branch', async () => {
+    expect((await runAction(undefined, {}, { base: 'release' })).summary).toContain('targets another branch');
+    expect((await runAction()).summary).not.toContain('targets another branch');
+  });
+
+  it('does not spend requests on commit history', async () => {
+    await runAction();
+    expect(calls.filter(({ url }) => url.includes('/commits/'))).toEqual([]);
+    expect(calls.filter(({ url }) => url.startsWith(API)).length).toBeLessThanOrEqual(8);
+  });
+
+  it('fails on a warning even when an oddly named file is added', async () => {
+    const files = [{ filename: 'src/util.ts', status: 'modified', additions: 300, deletions: 0 }, { filename: 'zz/a\tb.txt', status: 'added', additions: 1, deletions: 0 }];
+    const { exitCode, summary } = await runAction(({ url }) => {
+      if (url.endsWith('/pulls/5')) return json({ number: 5, title: 'Improve', body: 'because', user: { login: 'm' }, draft: false, changed_files: 2 });
+      return url.includes('/pulls/5/files') ? json(files) : undefined;
+    }, { 'INPUT_FAIL-ON': 'warn' });
+    expect(exitCode).toBe(1);
+    expect(summary).toContain('No tests changed');
+    expect(summary).toContain('`zz/a\\u{9}b.txt`');
   });
 
   it('honours comment and fail-on', async () => {

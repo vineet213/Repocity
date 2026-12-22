@@ -6,6 +6,7 @@ const MAX_INPUT_LENGTH = 2000;
 const GITHUB_URL = /^(?:https?:\/\/)?(?:www\.)?github\.com\//i;
 const OWNER = /^[a-z\d](?:-?[a-z\d]){0,38}$/i;
 const REPO_NAME = /^[\w.-]{1,100}$/;
+const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PULL_NUMBER = /^[1-9]\d{0,8}$/;
 
 /** First path segments that github.com uses for its own pages, so they can never be an owner. */
@@ -19,6 +20,10 @@ export function isRepoRef({ owner, name }: RepoRef): boolean {
     OWNER.test(owner) && owner.length <= 39 && !RESERVED_OWNERS.has(owner.toLowerCase()) &&
     REPO_NAME.test(name) && name !== '.' && name !== '..' && !/\.git$/i.test(name)
   );
+}
+
+export function isCommitSha(value: string): boolean {
+  return COMMIT_SHA.test(value);
 }
 
 export function isPullNumber(value: number): boolean {

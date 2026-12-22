@@ -1,12 +1,11 @@
 import { isRepoPath } from './files.ts';
 import { isCount, isObject, type JsonObject } from './json.ts';
-import { isRepoRef } from './parseInput.ts';
+import { isCommitSha, isRepoRef } from './parseInput.ts';
 import { RepoCityError, type CitySnapshot, type Coverage, type DependencyEdge, type FileNode, type RepoMeta } from './types.ts';
 
 const MAX_FILES = 5000;
 const MAX_EDGES = 200_000;
 const MAX_EXPORTS = 40;
-const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 function fail(where: string): never {
@@ -40,7 +39,7 @@ function readMeta(value: unknown): RepoMeta {
   const source = meta['source'];
   if (source !== 'live' && source !== 'snapshot') fail('meta.source');
   const commitSha = text(meta['commitSha'], 64, 'meta.commitSha');
-  if (!COMMIT_SHA.test(commitSha)) fail('meta.commitSha');
+  if (!isCommitSha(commitSha)) fail('meta.commitSha');
   const fetchedAt = text(meta['fetchedAt'], 30, 'meta.fetchedAt');
   if (!ISO_DATE.test(fetchedAt) || Number.isNaN(Date.parse(fetchedAt))) fail('meta.fetchedAt');
   return {

@@ -26,7 +26,7 @@ const MAX_CONFIG_FILES = 40;
  * Chooses which files to read: import configuration, then product code before tests and examples.
  * Often-changed and larger files come first, because that is where the interesting imports are.
  */
-export function selectSources(entries: readonly SourceEntry[], changes: ReadonlyMap<string, number>, limit: number): SourceEntry[] {
+export function selectSources<T extends SourceEntry>(entries: readonly T[], changes: ReadonlyMap<string, number>, limit: number): T[] {
   const readable = entries.filter(({ path, size }) => size > 0 && size <= MAX_SOURCE_BYTES && isRepoPath(path));
   const depthOf = (path: string): number => path.split('/').length;
   const configs = readable
@@ -57,10 +57,10 @@ export function assembleCity(input: CityInput): CitySnapshot {
   const sources = new Map(input.sources);
   for (const { path, size } of entries) if (size === 0) sources.set(path, '');
   const keptPaths = new Set(kept.map(({ path }) => path));
-  const { edges, exports } = extractDependencies({ paths: new Set(entries.map(({ path }) => path)), sources });
+  const { edges, exports, skipped } = extractDependencies({ paths: new Set(entries.map(({ path }) => path)), sources });
 
   const files = kept.map(({ path, size }): FileNode => {
-    const source = sources.get(path);
+    const source = skipped.has(path) ? undefined : sources.get(path);
     return {
       path,
       size,

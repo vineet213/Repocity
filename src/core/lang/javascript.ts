@@ -1,6 +1,9 @@
 /** What a source file imports and exports, before specifiers are resolved to files. */
 export interface ScriptModule { specifiers: string[]; exports: string[] }
 
+/** Listed among the exports of a file that has `export * from`, whose names are not known here. */
+export const EXPORT_ALL = '*';
+
 interface Token {
   kind: 'word' | 'string' | 'punct' | 'value';
   text: string;
@@ -84,10 +87,11 @@ function tokenize(source: string): Token[] {
     }
 
     if (char === '"' || char === "'") {
-      const close = endOfQuoted(source, position);
-      if (close === null) { position = endOfLine(source, position); continue; }
-      push('string', source.slice(position + 1, close));
-      position = close + 1;
+      const end = endOfQuoted(source, position);
+      const isClosed = source[end] === char;
+      if (isClosed) push('string', source.slice(position + 1, end));
+      // Going back to the opening quote of an unclosed string would make hostile input quadratic.
+      position = isClosed ? end + 1 : end;
       continue;
     }
     if (char === '`') { position += 1; readTemplate(true); continue; }
@@ -116,16 +120,15 @@ function endOfLine(source: string, position: number): number {
   return newline < 0 ? source.length : newline;
 }
 
-/** Index of the closing quote, or null when the line ends first. */
-function endOfQuoted(source: string, open: number): number | null {
+/** Index of the closing quote, or of the line break or end of input that comes first. */
+function endOfQuoted(source: string, open: number): number {
   const quote = source[open];
   for (let position = open + 1; position < source.length; position += 1) {
     const char = source[position];
     if (char === '\\') position += 1;
-    else if (char === quote) return position;
-    else if (char === '\n') return null;
+    else if (char === quote || char === '\n') return position;
   }
-  return null;
+  return source.length;
 }
 
 function startsRegex(previous: Token | undefined): boolean {
@@ -133,6 +136,10 @@ function startsRegex(previous: Token | undefined): boolean {
   if (previous.kind === 'word') return OPERATOR_WORDS.has(previous.text);
   // '<' covers JSX closing tags, which are far more common than comparing with a regex.
   return previous.kind === 'punct' && !')]}<'.includes(previous.text);
+}
+
+function isValueEnd(token: Token | undefined): boolean {
+  return token !== undefined && (token.kind !== 'punct' || ')]}'.includes(token.text));
 }
 
 function endOfRegex(source: string, open: number): number {
@@ -229,6 +236,32 @@ export function readScript(source: string): ScriptModule {
     }
   };
 
+  /** True where an `export` or `import` keyword would begin a statement. */
+  const startsStatement = (index: number): boolean => {
+    const previous = text(index - 1);
+    return (tokens[index]?.startsLine ?? false) || previous === ';' || previous === '}';
+  };
+
+  /** `a = 1, { b } = c`: a comma separates variables only outside brackets, generics and initialisers. */
+  const readVariables = (start: number): void => {
+    const depth = tokens[start]?.depth ?? 0;
+    let brackets = 0;
+    for (let index = start; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      const previous = tokens[index - 1];
+      if (!token || token.depth < depth || text(index) === ';') return;
+      if (index > start && token.depth === 0 && word(index) === 'export' && startsStatement(index)) return;
+      const isSymbol = token.kind === 'punct';
+      const separated = index === start || (brackets === 0 && token.depth === depth && text(index - 1) === ',');
+      if (separated && isSymbol && token.text === '{') readObjectNames(index, 'binding');
+      else if (index === start || (separated && [':', '='].includes(text(index + 1) ?? ''))) addExport(word(index));
+      // Without a semicolon, a word on a new line after a complete value starts another statement.
+      else if (brackets === 0 && token.depth === depth && token.startsLine && token.kind === 'word' && isValueEnd(previous)) return;
+      if (isSymbol && '([<'.includes(token.text)) brackets += 1;
+      if (isSymbol && (')]'.includes(token.text) || (token.text === '>' && text(index - 1) !== '='))) brackets = Math.max(0, brackets - 1);
+    }
+  };
+
   const readDeclaration = (start: number): void => {
     let index = start;
     while (['async', 'declare', 'abstract'].includes(word(index) ?? '')) index += 1;
@@ -236,8 +269,7 @@ export function readScript(source: string): ScriptModule {
     if (keyword === 'default') { addExport('default'); return; }
     if (keyword === 'const' && word(index + 1) === 'enum') { addExport(word(index + 2)); return; }
     if (keyword === 'const' || keyword === 'let' || keyword === 'var') {
-      if (text(index + 1) === '{') readObjectNames(index + 1, 'binding');
-      else addExport(word(index + 1));
+      readVariables(index + 1);
     } else if (keyword === 'function') {
       addExport(word(text(index + 1) === '*' ? index + 2 : index + 1));
     } else if (['class', 'enum', 'interface', 'type', 'namespace', 'module'].includes(keyword ?? '')) {
@@ -253,7 +285,7 @@ export function readScript(source: string): ScriptModule {
       return end;
     }
     if (text(start) === '*') {
-      if (word(start + 1) === 'as') addExport(word(start + 2) ?? string(start + 2));
+      addExport(word(start + 1) === 'as' ? word(start + 2) ?? string(start + 2) : EXPORT_ALL);
       return readImportClause(start);
     }
     readDeclaration(start);
@@ -274,14 +306,13 @@ export function readScript(source: string): ScriptModule {
     const previous = text(index - 1);
     let next = index + 1;
     if (token?.kind === 'word' && previous !== '.') {
-      const startsStatement = token.startsLine || previous === ';' || previous === '}';
       if (token.text === 'import') {
         if (text(index + 1) === '(') readCall(index + 1);
-        else if (startsStatement && string(index + 1) !== null) addSpecifier(string(index + 1));
-        else if (startsStatement) next = Math.max(next, readImportClause(index + 1));
+        else if (startsStatement(index) && string(index + 1) !== null) addSpecifier(string(index + 1));
+        else if (startsStatement(index)) next = Math.max(next, readImportClause(index + 1));
       } else if (token.text === 'require') {
         readCall(index + 1);
-      } else if (token.depth === 0 && token.text === 'export' && startsStatement) {
+      } else if (token.depth === 0 && token.text === 'export' && startsStatement(index)) {
         next = Math.max(next, readExport(index));
       } else if (token.depth === 0 && (token.text === 'exports' || token.text === 'module')) {
         const target = token.text === 'exports' ? index : index + 2;

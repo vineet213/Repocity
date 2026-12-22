@@ -5,7 +5,7 @@ import type { Config, PullRequestEvent } from './config.ts';
 
 const GRAPH_TIMEOUT_MS = 180_000;
 
-export interface Impact {
+interface Impact {
   /** Null when impact cannot be determined. */
   graph: DependencyGraph | null;
   /** What readers need to know about how complete the graph is. */
@@ -18,7 +18,7 @@ const unknown = (reason: string): Impact => ({ graph: null, notes: [reason] });
 export async function loadImpact({ repository, token }: Config, event: PullRequestEvent, fetch: typeof globalThis.fetch): Promise<Impact> {
   if (event.isPrivate) return unknown('Dependency maps are available for public repositories only.');
   try {
-    const { meta, edges, coverage } = await loadRepository(repository, { token, fetch, signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS) });
+    const { meta, edges, coverage } = await loadRepository(repository, { token, fetch, history: false, signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS) });
     if (coverage.sourceFiles === 0) return unknown('No source file in a language RepoCity can read imports from was found.');
     if (coverage.sourceFilesAnalysed === 0) return unknown('The source files could not be read, so no dependency map was built.');
     const notes = [`Dependencies come from ${meta.defaultBranch} at ${meta.commitSha.slice(0, 7)}, before this change.`];

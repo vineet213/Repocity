@@ -35,6 +35,23 @@ Pull requests from forks get a read-only token under `pull_request`. The report 
 - Grant only the two permissions above.
 - Pin the Action to a full commit SHA.
 
+### What `fail-on: warn` does and does not enforce
+
+It fails the job when a report has a warning. It reads names and counts, not code, so treat it as a reminder and keep human review for anything that matters.
+
+- **Drafts** are not judged on description, tests, scope or size. A workflow must include `ready_for_review` in its event types, or a pull request opened as a draft is never checked again when it is marked ready:
+
+  ```yaml
+  on:
+    pull_request:
+      types: [opened, synchronize, reopened, edited, ready_for_review]
+  ```
+
+- **Very large pull requests** may have more files than can be listed. Only the listed files are checked, the report says so, and the incomplete list is itself a warning, also for drafts. Filler files therefore cannot turn a failing check into a passing one.
+- **Reverts** are only excused from a missing description. Tests, scope, size and sensitive paths are checked as usual.
+- **Hidden characters** in a file name are always a warning, unless the file is being deleted.
+- An author can still satisfy a check on paper, for example by adding a test file that tests nothing, or by editing an unrelated source file next to changed build output.
+
 ### Using the `report` output
 
 The report quotes pull request text. It is inert as Markdown, but not as shell. Never write `${{ steps.x.outputs.report }}` inside a `run` script. Pass it through `env` and quote the variable.

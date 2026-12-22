@@ -44,6 +44,34 @@ describe('explainFile', () => {
     expect(explain('src/main.ts')?.facts.map(({ text }) => text)).toContain('None of the 4 files read imports it.');
   });
 
+  it.each([
+    ['page.html', 'HTML', 'an HTML file'], ['x.erl', 'Erlang', 'an Erlang file'], ['x.r', 'R', 'an R file'],
+    ['x.yml', 'YAML', 'a YAML file'], ['x.rs', 'Rust', 'a Rust file'], ['LICENSE', 'Other', 'is a file'],
+  ])('uses the right article for %s', (path, language, expected) => {
+    const file = city([fileNode(path, { language, lines: null })]);
+    expect(explainFile(file, createGraph([]), path)?.summary).toContain(expected);
+  });
+
+  it('mentions export * with and without named exports', () => {
+    const files = [fileNode('a.ts', { exports: ['*', 'x', 'y'] }), fileNode('b.ts', { exports: ['*'] })];
+    const links = [edge('b.ts', 'a.ts')];
+    const summary = (path: string) => explainFile(city(files, links), createGraph(links), path)?.summary;
+    expect(summary('a.ts')).toBe('a.ts exports x and y, re-exports other modules with export *, and is imported by 1 file.');
+    expect(summary('b.ts')).toBe('b.ts re-exports other modules with export * and imports 1 file from this repository.');
+  });
+
+  it('says "has a default export" when there is nothing else to name', () => {
+    const file = city([fileNode('a.ts', { exports: ['default'] })]);
+    expect(explainFile(file, createGraph([]), 'a.ts')?.summary).toBe('a.ts has a default export.');
+  });
+
+  it('does not repeat the summary in the facts', () => {
+    const texts = (path: string) => explain(path)?.facts.map(({ text }) => text).join(' ') ?? '';
+    expect(texts('src/router.ts')).not.toContain('Imported directly');
+    expect(texts('src/main.ts')).not.toContain('Imports 1 file');
+    expect(texts('src/app.ts')).toContain('Imports 1 file');
+  });
+
   it('counts indirect dependents and backs each fact with files in the city', () => {
     const explanation = explain('src/router.ts');
     expect(explanation?.reach).toBe(3);
@@ -84,9 +112,23 @@ describe('buildTour', () => {
 
   it('picks the evident entry point, hub and hotspot, never vendored or generated files', () => {
     expect(stop('entry-points')?.focus).toEqual(['src/index.ts']);
-    expect(stop('hubs')?.body).toContain('src/core.ts is imported by 6 files.');
-    expect(stop('hotspots')?.body).toContain('src/core.ts changed in 7 of the last 50 sampled commits.');
+    expect(stop('hubs')?.body).toContain('Among product code, src/core.ts is imported by the most files: 6.');
+    expect(stop('hotspots')?.body).toContain('Among product code, src/core.ts changed most often: in 7 of the last 50 sampled commits.');
     expect(tour.flatMap(({ focus }) => focus).filter((path) => /vendor|generated|lock/.test(path))).toEqual([]);
+  });
+
+  it('counts folders that hold only other folders', () => {
+    const nested = city([fileNode('a/b/c/x.ts'), fileNode('a/b/d/y.ts'), fileNode('z.ts')]);
+    expect(buildTour(nested, createGraph([]))[0]?.body).toContain('3 files in 4 directories.');
+  });
+
+  it('shows a file with the widest reach only when the hubs stop does not', () => {
+    expect(stop('reach')).toBeUndefined();
+    const deeper = [...edges, edge('src/core.ts', 'src/base.ts'), edge('src/core.ts', 'src/base2.ts'), edge('src/base.ts', 'src/base2.ts')];
+    const deeperFiles = [...files, fileNode('src/base.ts'), fileNode('src/base2.ts'), ...['h1', 'h2'].map((name) => fileNode(`src/${name}.ts`))];
+    const hubs = ['h1', 'h2'].flatMap((name) => users.slice(0, 3).map((user) => edge(user, `src/${name}.ts`)));
+    const reach = buildTour(city(deeperFiles, [...deeper, ...hubs]), createGraph([...deeper, ...hubs])).find(({ id }) => id === 'reach');
+    expect(reach?.body).toBe('src/base2.ts is imported directly by 2 files. Counting indirect imports, 9 files depend on it. No other product code has more.');
   });
 
   it('skips stops without evidence', () => {

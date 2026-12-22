@@ -28,7 +28,10 @@ function runnersUp(ranked: readonly Ranked[]): string {
 }
 
 function overview({ meta, files, coverage }: CitySnapshot): TourStop {
-  const directories = new Set(files.map(({ path }) => directoryOf(path)).filter((path) => path !== ''));
+  const directories = new Set<string>();
+  for (const { path } of files) {
+    for (let folder = directoryOf(path); folder !== '' && !directories.has(folder); folder = directoryOf(folder)) directories.add(folder);
+  }
   const languages = new Map<string, number>();
   for (const { path, language } of files) {
     if (isCode(path)) languages.set(language, (languages.get(language) ?? 0) + 1);
@@ -39,11 +42,13 @@ function overview({ meta, files, coverage }: CitySnapshot): TourStop {
   const sentences = [
     shown === 'has' ? `${meta.owner}/${meta.name} has ${size}.` : `${shown} ${size} from ${meta.owner}/${meta.name}, not the whole repository.`,
   ];
-  if (top.length > 0) sentences.push(`Code files by language: ${joinList(top.map(([name, count]) => `${name} (${count.toLocaleString('en-US')})`))}.`);
+  const label = languages.size > top.length ? 'Most common code languages, by file count' : 'Code files by language';
+  if (top.length > 0) sentences.push(`${label}: ${joinList(top.map(([name, count]) => `${name} (${count.toLocaleString('en-US')})`))}.`);
   if (coverage.sourceFiles > 0) {
     const read = coverage.sourceFilesAnalysed.toLocaleString('en-US');
     sentences.push(`Imports were read from ${read} of ${plural(coverage.sourceFiles, 'JavaScript, TypeScript or Python file')}.`);
   }
+  if (top.length > 0) sentences.push('"Product code" in the next stops leaves out tests, examples, docs, scripts and generated files, judging by name and folder.');
   return { id: 'overview', title: 'Overview', body: sentences.join(' '), focus: [] };
 }
 
@@ -72,7 +77,7 @@ function mostImported(product: readonly FileNode[], graph: DependencyGraph): Tou
   return {
     id: 'hubs',
     title: 'Most imported',
-    body: `${first.file.path} is imported by ${plural(first.score, 'file')}.${runnersUp(ranked)} A change to an export here may need changes in those files.`,
+    body: `Among product code, ${first.file.path} is imported by the most files: ${first.score.toLocaleString('en-US')}.${runnersUp(ranked)} Changing what it exports may affect the files that import it.`,
     focus: pathsOf(ranked),
   };
 }
@@ -85,7 +90,7 @@ function widestReach(product: readonly FileNode[], graph: DependencyGraph, alrea
   return {
     id: 'reach',
     title: 'Widest reach',
-    body: `${first.file.path} is imported directly by ${plural(direct, 'file')}. Counting indirect imports, ${plural(first.score, 'file')} depend on it.`,
+    body: `${first.file.path} is imported directly by ${plural(direct, 'file')}. Counting indirect imports, ${plural(first.score, 'file')} depend on it. No other product code has more.`,
     focus: [first.file.path, ...graph.importedBy(first.file.path).slice(0, FOCUS_COUNT - 1)],
   };
 }
@@ -97,7 +102,7 @@ function mostChanged(product: readonly FileNode[], commitsSampled: number): Tour
   return {
     id: 'hotspots',
     title: 'Most changed',
-    body: `Leaving out tests and examples, ${first.file.path} changed in ${first.score.toLocaleString('en-US')} of the last ${plural(commitsSampled, 'sampled commit')}.${runnersUp(ranked)}`,
+    body: `Among product code, ${first.file.path} changed most often: in ${first.score.toLocaleString('en-US')} of the last ${plural(commitsSampled, 'sampled commit')}.${runnersUp(ranked)}`,
     focus: pathsOf(ranked),
   };
 }
@@ -110,8 +115,8 @@ function largest(product: readonly FileNode[]): TourStop | null {
   const length = lines === null ? formatBytes(size) : `${plural(lines, 'line')} (${formatBytes(size)})`;
   return {
     id: 'largest',
-    title: 'Largest source file',
-    body: `${path} is ${length}. Next is ${second.file.path} at ${formatBytes(second.file.size)}.`,
+    title: 'Largest file',
+    body: `Among product code, ${path} is the largest file: ${length}. Next is ${second.file.path} at ${formatBytes(second.file.size)}.`,
     focus: [path, second.file.path],
   };
 }
@@ -121,7 +126,9 @@ function tests(files: readonly FileNode[], graph: DependencyGraph): TourStop | n
   const ranked = rank(testFiles, ({ path }) => graph.importsOf(path).length, 0);
   const [first] = ranked;
   if (!first) return null;
-  const imports = first.score > 0 ? ` ${first.file.path} imports the most files from this repository: ${first.score.toLocaleString('en-US')}.` : '';
+  const imports = first.score > 0
+    ? ` ${first.file.path} imports ${plural(first.score, 'file')} from this repository, and no other test imports more.`
+    : '';
   return {
     id: 'tests',
     title: 'Tests',

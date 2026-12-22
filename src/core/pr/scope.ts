@@ -7,8 +7,8 @@ const CONTAINER_DIRECTORIES = new Set([
 ]);
 
 /** `graphPaths` are the names the dependency graph may know the file by, including its path before a rename. */
-export interface AreaChange { path: string; graphPaths: readonly string[]; lines: number }
-export interface Area { name: string; paths: string[]; graphPaths: string[]; lines: number }
+interface AreaChange { path: string; graphPaths: readonly string[]; lines: number }
+interface Area { name: string; paths: string[]; graphPaths: string[]; lines: number }
 
 function areaName(path: string): string {
   const directories = path.split('/').slice(0, -1);

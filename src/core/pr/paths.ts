@@ -82,6 +82,18 @@ const SUPPORT_DIRECTORY = /^(examples?|samples?|demos?|benchmarks?|\..+)$/i;
 const SUPPORT_TOP_DIRECTORY = /^(scripts|tools)$/i;
 const SUPPORT_NAME = /(\.config\.[cm]?[jt]s|\.d\.[cm]?ts|\.stories\.[jt]sx?|rc\.[cm]?js)$|^(setup|noxfile)\.py$|^(gulpfile|gruntfile)\.[cm]?js$|^build\.rs$|^mix\.exs$/i;
 
+/** What a generator or bundler may read, besides source code. */
+const GENERATOR_INPUT_EXTENSIONS = new Set([
+  'proto', 'thrift', 'fbs', 'avsc', 'graphql', 'gql', 'json', 'yaml', 'yml', 'toml', 'xml', 'xsd', 'sql',
+  'css', 'scss', 'sass', 'less', 'styl', 'html', 'hbs', 'ejs', 'pug', 'wasm', 'svg',
+]);
+
+export function canProduceOutput(path: string, kind: FileKind): boolean {
+  // Editor, CI and hook settings do not feed a build.
+  if (directories(path).some((dir) => dir.startsWith('.'))) return false;
+  return kind === 'source' || kind === 'support' || (kind === 'other' && GENERATOR_INPUT_EXTENSIONS.has(extension(path)));
+}
+
 export function kindOf(path: string): FileKind {
   if (isLockfile(path) || isVendored(path) || isBuildOutput(path) || isSnapshot(path)) return 'derived';
   if (isTestPath(path)) return 'test';

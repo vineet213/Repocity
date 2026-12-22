@@ -1,6 +1,7 @@
 import { plural } from '../text.ts';
 import type { PrReport, PrSignal, PullRequest } from '../types.ts';
 import { inlineCode, plainText } from './escape.ts';
+import { filesWithoutImpact } from './impact.ts';
 
 /** First line of every report. The Action uses it to find the comment to update. */
 export const REPORT_MARKER = '<!-- repocity-report -->';
@@ -9,28 +10,36 @@ export const REPORT_MARKER = '<!-- repocity-report -->';
 export const MAX_REPORT_CHARS = 60_000;
 const MAX_IMPACTED_LISTED = 100;
 const MAX_EVIDENCE_LISTED = 5;
-const MAX_NOTES = 5;
+const MAX_NOTES = 6;
 
 const LEVEL_ORDER = { warn: 0, note: 1, ok: 2 } as const;
 const LEVEL_LABEL = { warn: 'Check', note: 'Note', ok: 'OK' } as const;
 
-function resultLine(report: PrReport): string {
+function resultLine({ filesTruncated }: PullRequest, report: PrReport): string {
   const checks = report.signals.filter(({ level }) => level === 'warn').length;
   const notes = report.signals.filter(({ level }) => level === 'note').length;
   const parts = [checks > 0 ? plural(checks, 'thing to check', 'things to check') : '', notes > 0 ? plural(notes, 'note') : '']
     .filter((part) => part !== '');
-  return `**RepoCity:** ${parts.length > 0 ? parts.join(', ') : 'nothing needs attention'}`;
+  const quiet = filesTruncated ? 'nothing found in the files that were checked' : 'nothing needs attention';
+  return `**RepoCity:** ${parts.length > 0 ? parts.join(', ') : quiet}`;
 }
 
-function impactSummary({ impacted, impactKnown }: PrReport): string {
+function impactSummary({ filesTruncated }: PullRequest, { changed, impacted, impactKnown }: PrReport): string {
   if (!impactKnown) return 'Impact on other files is unknown: no dependency map was available.';
-  if (impacted.length === 0) return 'No other file was found that depends on them.';
-  return `${plural(impacted.length, 'other file depends', 'other files depend')} on them, directly or indirectly.`;
+  const unchecked = filesWithoutImpact(changed).length;
+  const them = filesTruncated ? 'the listed ones' : 'them';
+  const found =
+    impacted.length > 0 ? `${plural(impacted.length, 'other file depends', 'other files depend')} on ${them}, directly or indirectly.`
+    : unchecked === changed.length && unchecked > 0 ? ''
+    : `No other JavaScript, TypeScript or Python file was found that imports ${them}.`;
+  const gap = unchecked > 0
+    ? `Impact is unknown for ${plural(unchecked, 'changed file')} in languages whose imports RepoCity cannot read.` : '';
+  return [found, gap].filter((part) => part !== '').join(' ');
 }
 
 function changeLine(pr: PullRequest, report: PrReport): string {
   const files = `${pr.filesTruncated ? 'at least ' : ''}${plural(report.changed.length, 'file')}`;
-  return `${inlineCode(pr.title)} changes ${files}. ${impactSummary(report)}`;
+  return `${inlineCode(pr.title)} changes ${files}. ${impactSummary(pr, report)}`;
 }
 
 function attentionItem({ id, level, title, detail, evidence }: PrSignal): string {
@@ -58,7 +67,7 @@ function impactedSection(impacted: PrReport['impacted'], budget: number): string
   return details(`Impacted files (${impacted.length.toLocaleString('en-US')})`, lines);
 }
 
-export interface RenderOptions {
+interface RenderOptions {
   /** Plain sentences about how the report was made, such as incomplete coverage. */
   notes?: readonly string[];
 }
@@ -69,11 +78,12 @@ export function renderReportMarkdown(pr: PullRequest, report: PrReport, options:
   const attention = ordered.filter(({ level }) => level !== 'ok');
   const passed = ordered.filter(({ level }) => level === 'ok');
   const notes = [...(options.notes ?? [])];
+  if (report.impactKnown) notes.push('Imports are read from JavaScript, TypeScript and Python files only, so importers in Vue, Svelte or other files are not listed.');
   if (report.impactKnown && report.changed.some(({ status, previousPath }) => status === 'renamed' && previousPath === undefined)) {
     notes.push('GitHub did not give the old path of every renamed file, so files that import those are not listed as impacted.');
   }
 
-  const before = [REPORT_MARKER, resultLine(report), changeLine(pr, report)];
+  const before = [REPORT_MARKER, resultLine(pr, report), changeLine(pr, report)];
   if (attention.length > 0) before.push(attention.map(attentionItem).join('\n'));
   const after: string[] = [];
   if (passed.length > 0) {

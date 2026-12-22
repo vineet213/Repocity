@@ -160,14 +160,22 @@ function isTest(path) {
 function isSupport(path) {
   return hasDirectory(path, SUPPORT_DIRECTORIES);
 }
+var LONE_SURROGATE = new RegExp("\\p{Surrogate}", "gu");
+function hasLoneSurrogate(value) {
+  return value.search(LONE_SURROGATE) >= 0;
+}
+function replaceLoneSurrogates(value) {
+  return value.replace(LONE_SURROGATE, "\uFFFD");
+}
 function isRepoPath(path) {
   if (path === "" || path.length > MAX_PATH_LENGTH) return false;
-  if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (/[\u0000-\u001f\u007f]/.test(path) || hasLoneSurrogate(path)) return false;
   const parts = path.split("/");
   return parts.length <= MAX_PATH_DEPTH && parts.every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 // src/core/lang/javascript.ts
+var EXPORT_ALL = "*";
 var WORD = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/uy;
 var NUMBER = /\d[\w.]*/y;
 var OPERATOR_WORDS = /* @__PURE__ */ new Set([
@@ -254,13 +262,10 @@ function tokenize(source) {
       }
     }
     if (char === '"' || char === "'") {
-      const close = endOfQuoted(source, position);
-      if (close === null) {
-        position = endOfLine(source, position);
-        continue;
-      }
-      push("string", source.slice(position + 1, close));
-      position = close + 1;
+      const end = endOfQuoted(source, position);
+      const isClosed = source[end] === char;
+      if (isClosed) push("string", source.slice(position + 1, end));
+      position = isClosed ? end + 1 : end;
       continue;
     }
     if (char === "`") {
@@ -302,15 +307,17 @@ function endOfQuoted(source, open) {
   for (let position = open + 1; position < source.length; position += 1) {
     const char = source[position];
     if (char === "\\") position += 1;
-    else if (char === quote) return position;
-    else if (char === "\n") return null;
+    else if (char === quote || char === "\n") return position;
   }
-  return null;
+  return source.length;
 }
 function startsRegex(previous) {
   if (!previous) return true;
   if (previous.kind === "word") return OPERATOR_WORDS.has(previous.text);
   return previous.kind === "punct" && !")]}<".includes(previous.text);
+}
+function isValueEnd(token) {
+  return token !== void 0 && (token.kind !== "punct" || ")]}".includes(token.text));
 }
 function endOfRegex(source, open) {
   let inClass = false;
@@ -399,6 +406,27 @@ function readScript(source) {
       if (side === "key" ? isKey : isBinding) addExport(token.text);
     }
   };
+  const startsStatement = (index3) => {
+    const previous = text2(index3 - 1);
+    return (tokens[index3]?.startsLine ?? false) || previous === ";" || previous === "}";
+  };
+  const readVariables = (start) => {
+    const depth = tokens[start]?.depth ?? 0;
+    let brackets = 0;
+    for (let index3 = start; index3 < tokens.length; index3 += 1) {
+      const token = tokens[index3];
+      const previous = tokens[index3 - 1];
+      if (!token || token.depth < depth || text2(index3) === ";") return;
+      if (index3 > start && token.depth === 0 && word(index3) === "export" && startsStatement(index3)) return;
+      const isSymbol = token.kind === "punct";
+      const separated = index3 === start || brackets === 0 && token.depth === depth && text2(index3 - 1) === ",";
+      if (separated && isSymbol && token.text === "{") readObjectNames(index3, "binding");
+      else if (index3 === start || separated && [":", "="].includes(text2(index3 + 1) ?? "")) addExport(word(index3));
+      else if (brackets === 0 && token.depth === depth && token.startsLine && token.kind === "word" && isValueEnd(previous)) return;
+      if (isSymbol && "([<".includes(token.text)) brackets += 1;
+      if (isSymbol && (")]".includes(token.text) || token.text === ">" && text2(index3 - 1) !== "=")) brackets = Math.max(0, brackets - 1);
+    }
+  };
   const readDeclaration = (start) => {
     let index3 = start;
     while (["async", "declare", "abstract"].includes(word(index3) ?? "")) index3 += 1;
@@ -412,8 +440,7 @@ function readScript(source) {
       return;
     }
     if (keyword === "const" || keyword === "let" || keyword === "var") {
-      if (text2(index3 + 1) === "{") readObjectNames(index3 + 1, "binding");
-      else addExport(word(index3 + 1));
+      readVariables(index3 + 1);
     } else if (keyword === "function") {
       addExport(word(text2(index3 + 1) === "*" ? index3 + 2 : index3 + 1));
     } else if (["class", "enum", "interface", "type", "namespace", "module"].includes(keyword ?? "")) {
@@ -428,7 +455,7 @@ function readScript(source) {
       return end;
     }
     if (text2(start) === "*") {
-      if (word(start + 1) === "as") addExport(word(start + 2) ?? string(start + 2));
+      addExport(word(start + 1) === "as" ? word(start + 2) ?? string(start + 2) : EXPORT_ALL);
       return readImportClause(start);
     }
     readDeclaration(start);
@@ -446,14 +473,13 @@ function readScript(source) {
     const previous = text2(index2 - 1);
     let next = index2 + 1;
     if (token?.kind === "word" && previous !== ".") {
-      const startsStatement = token.startsLine || previous === ";" || previous === "}";
       if (token.text === "import") {
         if (text2(index2 + 1) === "(") readCall(index2 + 1);
-        else if (startsStatement && string(index2 + 1) !== null) addSpecifier(string(index2 + 1));
-        else if (startsStatement) next = Math.max(next, readImportClause(index2 + 1));
+        else if (startsStatement(index2) && string(index2 + 1) !== null) addSpecifier(string(index2 + 1));
+        else if (startsStatement(index2)) next = Math.max(next, readImportClause(index2 + 1));
       } else if (token.text === "require") {
         readCall(index2 + 1);
-      } else if (token.depth === 0 && token.text === "export" && startsStatement) {
+      } else if (token.depth === 0 && token.text === "export" && startsStatement(index2)) {
         next = Math.max(next, readExport(index2));
       } else if (token.depth === 0 && (token.text === "exports" || token.text === "module")) {
         const target = token.text === "exports" ? index2 : index2 + 2;
@@ -633,11 +659,12 @@ function readPython(source) {
 
 // src/core/lang/resolvePython.ts
 var INIT_FILES = ["__init__.py", "__init__.pyi"];
+var MAX_NAMES = 1e3;
 function join(directory, name) {
   return directory === "" ? name : `${directory}/${name}`;
 }
-function createPythonResolver(paths) {
-  const isPackage = (directory) => INIT_FILES.some((init) => paths.has(join(directory, init)));
+function createPythonResolver(paths, files) {
+  const isPackage = (directory) => INIT_FILES.some((init) => files.has(join(directory, init)));
   const packageRoots = /* @__PURE__ */ new Map();
   for (const path of paths) {
     if (baseName(path) !== "__init__.py") continue;
@@ -648,17 +675,17 @@ function createPythonResolver(paths) {
     if (roots) roots.add(parent);
     else packageRoots.set(baseName(directory), /* @__PURE__ */ new Set([parent]));
   }
-  const resolveModule = (directory, module) => {
-    const path = module.reduce(join, directory);
+  const resolveModule = (path) => {
     const candidates = [...INIT_FILES.map((init) => join(path, init)), `${path}.py`, `${path}.pyi`];
-    return candidates.find((candidate) => paths.has(candidate)) ?? null;
+    return candidates.find((candidate) => files.has(candidate)) ?? null;
   };
   const resolveFrom = (directory, { module, names }) => {
-    const self = resolveModule(directory, module);
+    const path = module.reduce(join, directory);
+    const self = resolveModule(path);
     if (names === null) return self ? [self] : [];
     const found = /* @__PURE__ */ new Set();
     for (const name of names) {
-      const target = (name === "*" ? null : resolveModule(directory, [...module, name])) ?? self;
+      const target = (name === "*" ? null : resolveModule(join(path, name))) ?? self;
       if (target) found.add(target);
     }
     return [...found];
@@ -676,16 +703,18 @@ function createPythonResolver(paths) {
     if (onlyRoot !== void 0 && second === void 0) roots.add(onlyRoot);
     return roots;
   };
-  return (importer, statement) => {
-    if (statement.level === 0) {
-      for (const root of searchRoots(importer, statement.module[0] ?? "")) {
+  return (importer, { level: dots, module, names }) => {
+    if (module.length > MAX_PATH_DEPTH || module.join("/").length > MAX_PATH_LENGTH) return [];
+    const statement = { level: dots, module, names: names && [...new Set(names)].filter((name) => name.length <= MAX_PATH_LENGTH).slice(0, MAX_NAMES) };
+    if (dots === 0) {
+      for (const root of searchRoots(importer, module[0] ?? "")) {
         const found = resolveFrom(root, statement);
         if (found.length > 0) return found;
       }
       return [];
     }
     let directory = directoryOf(importer);
-    for (let level = 1; level < statement.level; level += 1) {
+    for (let level = 1; level < dots; level += 1) {
       if (directory === "") return [];
       directory = directoryOf(directory);
     }
@@ -905,41 +934,59 @@ function createScriptResolver(paths, sources) {
 
 // src/core/dependencies.ts
 var MAX_IMPORTS_PER_FILE = 1e3;
+var MAX_SPECIFIER_LENGTH = MAX_PATH_LENGTH;
 var MAX_EXPORTS_PER_FILE = 40;
 var MAX_EXPORT_LENGTH = 100;
-function extractDependencies({ paths, sources }) {
-  const resolveScript = createScriptResolver(paths, sources);
-  const resolvePython = createPythonResolver(paths);
+var MAX_LOOKUPS = 1e7;
+var MAX_EDGES = 1e5;
+function createReader({ paths, sources }) {
+  let lookups = 0;
+  const files = {
+    has(path) {
+      lookups += 1;
+      return lookups <= MAX_LOOKUPS && paths.has(path);
+    }
+  };
+  const resolveScript = createScriptResolver(files, sources);
+  const resolvePython = createPythonResolver(paths, files);
+  return {
+    isExhausted: () => lookups > MAX_LOOKUPS,
+    read(path, source) {
+      if (isPython(path)) {
+        const { imports, exports: exports2 } = readPython(source);
+        return { exports: exports2, targets: imports.slice(0, MAX_IMPORTS_PER_FILE).flatMap((statement) => resolvePython(path, statement)) };
+      }
+      const { specifiers, exports } = readScript(source);
+      const usable = specifiers.filter((specifier) => specifier.length <= MAX_SPECIFIER_LENGTH).slice(0, MAX_IMPORTS_PER_FILE);
+      return { exports, targets: usable.flatMap((specifier) => resolveScript(path, specifier) ?? []) };
+    }
+  };
+}
+function capExports(names) {
+  const usable = names.filter((name) => name.length <= MAX_EXPORT_LENGTH && name !== EXPORT_ALL);
+  return (names.includes(EXPORT_ALL) ? [EXPORT_ALL, ...usable] : usable).slice(0, MAX_EXPORTS_PER_FILE);
+}
+function extractDependencies(input2) {
+  const reader = createReader(input2);
   const edges = [];
   const exports = /* @__PURE__ */ new Map();
-  for (const [path, source] of [...sources].sort(([a], [b]) => compareText(a, b))) {
-    const targets = /* @__PURE__ */ new Set();
-    let names;
-    if (isScript(path)) {
-      const module = readScript(source);
-      names = module.exports;
-      for (const specifier of module.specifiers.slice(0, MAX_IMPORTS_PER_FILE)) {
-        const target = resolveScript(path, specifier);
-        if (target) targets.add(target);
-      }
-    } else if (isPython(path)) {
-      const module = readPython(source);
-      names = module.exports;
-      for (const statement of module.imports.slice(0, MAX_IMPORTS_PER_FILE)) {
-        for (const target of resolvePython(path, statement)) targets.add(target);
-      }
-    } else {
-      continue;
-    }
+  const readable = [...input2.sources].filter(([path]) => isScript(path) || isPython(path)).sort(([a], [b]) => compareText(a, b));
+  for (const [index2, [path, source]] of readable.entries()) {
+    const module = reader.read(path, source.replace(/^\ufeff/, ""));
+    const targets = new Set(module.targets);
     targets.delete(path);
+    if (reader.isExhausted() || edges.length + targets.size > MAX_EDGES) {
+      return { edges, exports, skipped: new Set(readable.slice(index2).map(([skipped]) => skipped)) };
+    }
     for (const to of [...targets].sort(compareText)) edges.push({ from: path, to });
-    exports.set(path, names.filter((name) => name.length <= MAX_EXPORT_LENGTH).slice(0, MAX_EXPORTS_PER_FILE));
+    exports.set(path, capExports(module.exports));
   }
-  return { edges, exports };
+  return { edges, exports, skipped: /* @__PURE__ */ new Set() };
 }
 
 // src/core/layout.ts
 var MAX_CITY_FILES = 2500;
+var MAX_DISTRICTS = 2 * MAX_CITY_FILES;
 function selectCityFiles(files, limit = MAX_CITY_FILES) {
   const byPath2 = (a, b) => compareText(a.path, b.path);
   if (files.length <= limit) return [...files].sort(byPath2);
@@ -974,9 +1021,9 @@ function assembleCity(input2) {
   const sources = new Map(input2.sources);
   for (const { path, size } of entries) if (size === 0) sources.set(path, "");
   const keptPaths = new Set(kept.map(({ path }) => path));
-  const { edges, exports } = extractDependencies({ paths: new Set(entries.map(({ path }) => path)), sources });
+  const { edges, exports, skipped } = extractDependencies({ paths: new Set(entries.map(({ path }) => path)), sources });
   const files = kept.map(({ path, size }) => {
-    const source = sources.get(path);
+    const source = skipped.has(path) ? void 0 : sources.get(path);
     return {
       path,
       size,
@@ -1005,6 +1052,7 @@ function assembleCity(input2) {
 // src/core/parseInput.ts
 var OWNER = /^[a-z\d](?:-?[a-z\d]){0,38}$/i;
 var REPO_NAME = /^[\w.-]{1,100}$/;
+var COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 var PULL_NUMBER = /^[1-9]\d{0,8}$/;
 var RESERVED_OWNERS = /* @__PURE__ */ new Set([
   "about",
@@ -1025,6 +1073,9 @@ var RESERVED_OWNERS = /* @__PURE__ */ new Set([
 ]);
 function isRepoRef({ owner, name }) {
   return OWNER.test(owner) && owner.length <= 39 && !RESERVED_OWNERS.has(owner.toLowerCase()) && REPO_NAME.test(name) && name !== "." && name !== ".." && !/\.git$/i.test(name);
+}
+function isCommitSha(value) {
+  return COMMIT_SHA.test(value);
 }
 function isPullNumber(value) {
   return PULL_NUMBER.test(String(value));
@@ -1183,13 +1234,13 @@ var MAX_TOTAL_SOURCE_BYTES = 2e7;
 var MAX_TREE_ENTRIES = 2e5;
 var CONCURRENCY = 8;
 var PULL_PAGE_SIZE = 100;
-var MAX_PULL_PAGES = 3;
-var COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+var MAX_PULL_PAGES = 10;
+var MAX_PULL_PATH_LENGTH = 4096;
 function badResponse(what) {
   return new RepoCityError("bad-response", `GitHub sent an unexpected answer for the ${what}.`);
 }
 function text(value, maxLength) {
-  return typeof value === "string" ? value.slice(0, maxLength) : null;
+  return typeof value === "string" ? replaceLoneSurrogates(value.slice(0, maxLength)) : null;
 }
 function checkRef(ref) {
   if (!isRepoRef(ref)) throw new RepoCityError("invalid-input", "That is not a valid GitHub repository name.");
@@ -1208,11 +1259,11 @@ async function fetchRepository(client, { owner, name }) {
     stars: isCount(json["stargazers_count"]) ? json["stargazers_count"] : null
   };
 }
-async function fetchCommits(client, { ref, defaultBranch }) {
-  const json = await client.getJson(["repos", ref.owner, ref.name, "commits"], { sha: defaultBranch, per_page: 100 });
+async function fetchCommits(client, { ref, defaultBranch }, limit) {
+  const json = await client.getJson(["repos", ref.owner, ref.name, "commits"], { sha: defaultBranch, per_page: limit });
   if (!Array.isArray(json)) throw badResponse("commit list");
-  const commits = json.slice(0, 100).flatMap((commit) => {
-    if (!isObject(commit) || typeof commit["sha"] !== "string" || !COMMIT_SHA.test(commit["sha"])) return [];
+  const commits = json.slice(0, limit).flatMap((commit) => {
+    if (!isObject(commit) || typeof commit["sha"] !== "string" || !isCommitSha(commit["sha"])) return [];
     return [{ sha: commit["sha"], isMerge: Array.isArray(commit["parents"]) && commit["parents"].length > 1 }];
   });
   if (json.length === 0) throw new RepoCityError("empty-repository", "This repository has no commits yet.");
@@ -1281,15 +1332,16 @@ async function loadRepository(ref, options = {}) {
   checkRef(ref);
   const client = createClient(options);
   const report2 = (stage, done, total) => options.onProgress?.({ stage, done, total });
+  const withHistory = options.history ?? true;
   report2("repository", 0, 1);
   const repository = await fetchRepository(client, ref);
-  const { head, commits } = await fetchCommits(client, repository);
+  const { head, commits } = await fetchCommits(client, repository, withHistory ? 100 : 1);
   report2("repository", 1, 1);
   report2("tree", 0, 1);
   const { entries, truncated } = await fetchTree(client, repository.ref, head);
   report2("tree", 1, 1);
   const sampleSize = options.token?.trim() ? COMMIT_SAMPLE_WITH_TOKEN : COMMIT_SAMPLE;
-  const { changes, commitsSampled } = await sampleChanges(client, repository.ref, commits, sampleSize, report2);
+  const { changes, commitsSampled } = withHistory ? await sampleChanges(client, repository.ref, commits, sampleSize, report2) : { changes: /* @__PURE__ */ new Map(), commitsSampled: 0 };
   const sources = await fetchSources(client, repository.ref, head, selectSources(entries, changes, MAX_SOURCE_FILES), report2);
   report2("graph", 0, 1);
   const city = assembleCity({
@@ -1317,29 +1369,35 @@ var PULL_STATUSES = /* @__PURE__ */ new Map([
   ["removed", "removed"],
   ["renamed", "renamed"]
 ]);
+function pullPath(value) {
+  return value.length > MAX_PULL_PATH_LENGTH ? `${text(value, MAX_PULL_PATH_LENGTH) ?? ""}\u2026 (shortened)` : replaceLoneSurrogates(value);
+}
 function readPullFile(value) {
-  if (!isObject(value)) return [];
-  const { filename: path, previous_filename: previousPath, additions, deletions } = value;
-  if (typeof path !== "string" || !isRepoPath(path) || !isCount(additions) || !isCount(deletions)) return [];
+  if (!isObject(value) || typeof value["filename"] !== "string") throw badResponse("changed files");
+  const { filename, previous_filename: previousPath, additions, deletions } = value;
   const status = PULL_STATUSES.get(value["status"]) ?? "other";
-  const file = { path, status, additions, deletions };
-  if (status === "renamed" && typeof previousPath === "string" && isRepoPath(previousPath)) file.previousPath = previousPath;
-  return [file];
+  return {
+    path: pullPath(filename),
+    status,
+    additions: isCount(additions) ? additions : 0,
+    deletions: isCount(deletions) ? deletions : 0,
+    ...status === "renamed" && typeof previousPath === "string" ? { previousPath: pullPath(previousPath) } : {}
+  };
 }
 async function fetchPullFiles(client, { owner, name }, number, expected) {
-  const files = /* @__PURE__ */ new Map();
+  const files = [];
   const pages = Math.min(MAX_PULL_PAGES, Math.ceil(expected / PULL_PAGE_SIZE));
   for (let page = 1; page <= pages; page += 1) {
     try {
       const json = await client.getJson(["repos", owner, name, "pulls", number, "files"], { per_page: PULL_PAGE_SIZE, page });
       if (!Array.isArray(json)) throw badResponse("changed files");
-      for (const file of json.slice(0, PULL_PAGE_SIZE).flatMap(readPullFile)) files.set(file.path, file);
+      files.push(...json.slice(0, PULL_PAGE_SIZE).map(readPullFile));
     } catch (error) {
       if (page > 1 && error instanceof RepoCityError && error.code === "rate-limited") break;
       throw error;
     }
   }
-  return [...files.values()];
+  return files;
 }
 function readAuthor(json) {
   return (isObject(json["user"]) ? text(json["user"]["login"], 100) : null) ?? "ghost";
@@ -1363,6 +1421,41 @@ async function loadPullRequest(ref, number, options = {}) {
     url: `https://github.com/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}/pull/${number}`,
     files,
     filesTruncated: expected > files.length
+  };
+}
+
+// src/core/graph.ts
+function index(edges, key, value) {
+  const sets = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    if (edge.from === edge.to) continue;
+    const existing = sets.get(edge[key]);
+    if (existing) existing.add(edge[value]);
+    else sets.set(edge[key], /* @__PURE__ */ new Set([edge[value]]));
+  }
+  return new Map([...sets].map(([path, neighbours]) => [path, [...neighbours].sort(compareText)]));
+}
+function walk(starts, next) {
+  const seen = new Set(starts);
+  const queue = [...seen].map((path) => ({ path, distance: 0 }));
+  const startCount = queue.length;
+  for (const { path, distance } of queue) {
+    for (const neighbour of next(path)) {
+      if (seen.has(neighbour)) continue;
+      seen.add(neighbour);
+      queue.push({ path: neighbour, distance: distance + 1 });
+    }
+  }
+  return queue.slice(startCount);
+}
+function createGraph(edges) {
+  const imports = index(edges, "from", "to");
+  const importers = index(edges, "to", "from");
+  const importedBy = (path) => importers.get(path) ?? [];
+  return {
+    importsOf: (path) => imports.get(path) ?? [],
+    importedBy,
+    dependents: (paths) => walk(paths, importedBy)
   };
 }
 
@@ -1462,6 +1555,19 @@ function assessDescription(body) {
   return explained ? "explained" : "no-reason";
 }
 
+// src/core/pr/invisible.ts
+var INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+var MISLEADING = /(?!\u200C|\u200D|[\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+function showInvisible(text2) {
+  return text2.replace(INVISIBLE, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`);
+}
+function withoutInvisible(text2) {
+  return text2.replace(INVISIBLE, "");
+}
+function isMisleading(text2) {
+  return MISLEADING.test(text2);
+}
+
 // src/core/pr/paths.ts
 function directories(path) {
   return path.split("/").slice(0, -1);
@@ -1555,6 +1661,36 @@ function isDocs(path) {
 var SUPPORT_DIRECTORY = /^(examples?|samples?|demos?|benchmarks?|\..+)$/i;
 var SUPPORT_TOP_DIRECTORY = /^(scripts|tools)$/i;
 var SUPPORT_NAME = /(\.config\.[cm]?[jt]s|\.d\.[cm]?ts|\.stories\.[jt]sx?|rc\.[cm]?js)$|^(setup|noxfile)\.py$|^(gulpfile|gruntfile)\.[cm]?js$|^build\.rs$|^mix\.exs$/i;
+var GENERATOR_INPUT_EXTENSIONS = /* @__PURE__ */ new Set([
+  "proto",
+  "thrift",
+  "fbs",
+  "avsc",
+  "graphql",
+  "gql",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+  "xsd",
+  "sql",
+  "css",
+  "scss",
+  "sass",
+  "less",
+  "styl",
+  "html",
+  "hbs",
+  "ejs",
+  "pug",
+  "wasm",
+  "svg"
+]);
+function canProduceOutput(path, kind) {
+  if (directories(path).some((dir) => dir.startsWith("."))) return false;
+  return kind === "source" || kind === "support" || kind === "other" && GENERATOR_INPUT_EXTENSIONS.has(extension(path));
+}
 function kindOf(path) {
   if (isLockfile(path) || isVendored(path) || isBuildOutput(path) || isSnapshot(path)) return "derived";
   if (isTestPath(path)) return "test";
@@ -1692,7 +1828,8 @@ var CATEGORIES = [
 function findSensitive(paths) {
   const byLabel = /* @__PURE__ */ new Map();
   for (const path of paths) {
-    const category = CATEGORIES.find((candidate) => candidate.matches(path));
+    const visible = withoutInvisible(path);
+    const category = CATEGORIES.find((candidate) => candidate.matches(visible));
     if (!category) continue;
     byLabel.set(category.label, [...byLabel.get(category.label) ?? [], path]);
   }
@@ -1712,18 +1849,19 @@ var UNRELATED_AREAS_NOTE = 3;
 var UNRELATED_AREAS_WARN = 5;
 var UNLINKED_AREAS_NOTE = 5;
 var MECHANICAL_MIN_FILES = 10;
-var MECHANICAL_MEDIAN_LINES = 6;
+var MECHANICAL_MAX_LINES_PER_FILE = 20;
 var MAX_EVIDENCE = 10;
 var byPath = (a, b) => compareText(a.path, b.path);
 var pathsOf = (files) => files.map(({ path }) => path);
 var knownPaths = ({ path, status, previousPath }) => status === "renamed" && previousPath !== void 0 ? [path, previousPath] : [path];
+var visibleKind = (path) => kindOf(withoutInvisible(path));
 var totalLines = (files) => files.reduce((sum, file) => sum + file.lines, 0);
 var largestFirst = (files) => [...files].sort((a, b) => b.lines - a.lines || byPath(a, b));
 function signal(id, level, title, detail, evidence = []) {
   return { id, level, title, detail, evidence: evidence.slice(0, MAX_EVIDENCE) };
 }
 function describeChange(pr, graph) {
-  const files = pr.files.map((file) => ({ ...file, kind: kindOf(file.path), lines: file.additions + file.deletions })).sort(byPath);
+  const files = pr.files.map((file) => ({ ...file, kind: visibleKind(file.path), lines: file.additions + file.deletions })).sort(byPath);
   const reviewable = files.filter((file) => file.kind !== "derived" && file.status !== "removed");
   const reviewableLines = totalLines(reviewable);
   const isDependencyFile = (path) => isManifest(path) || isLockfile(path);
@@ -1734,18 +1872,24 @@ function describeChange(pr, graph) {
     reviewable,
     reviewableLines,
     isSmall: reviewableLines <= SMALL_CHANGE_LINES && !pr.filesTruncated,
-    isRevert: /^revert\b/i.test(pr.title.trim()),
-    isDependencyUpdate: files.some(({ path }) => isDependencyFile(path)) && files.every(({ path, kind }) => kind === "docs" || isDependencyFile(path))
+    isRevert: /^Revert "/.test(pr.title) || /^Reverts [\w.-]+\/[\w.-]+#\d+/m.test(pr.body),
+    isDependencyUpdate: !pr.filesTruncated && files.some(({ path, status }) => isLockfile(path) && status !== "removed") && files.every(({ path, additions, deletions }) => !isManifest(path) || additions === deletions) && files.every(({ path, kind }) => kind === "docs" || isDependencyFile(path))
   };
 }
 function descriptionSignal({ pr, files, isSmall, isRevert, isDependencyUpdate, reviewable }) {
   const state = assessDescription(pr.body);
   const evidence = pathsOf(largestFirst(files));
   if (state === "explained") {
-    return signal("description", "ok", "Description gives context", "The description explains the change or links to more context.", evidence);
+    return signal(
+      "description",
+      "ok",
+      "Description has some context",
+      "It has a link, an issue reference, a word that usually introduces a reason, or longer text. Whether it is accurate is not checked.",
+      evidence
+    );
   }
   const exemption = pr.draft ? "This is a draft, so the description can still be filled in." : isRevert ? "This is a revert, so the original change carries the context." : isDependencyUpdate ? "Only dependency files and docs changed, so the diff speaks for itself." : isSmall ? "The change is small enough to read without one." : null;
-  if (exemption) return signal("description", "ok", "Description not needed yet", exemption, evidence);
+  if (exemption) return signal("description", "ok", pr.draft ? "Description can wait" : "Description not required", exemption, evidence);
   if (state === "no-reason") {
     return signal(
       "description",
@@ -1755,7 +1899,7 @@ function descriptionSignal({ pr, files, isSmall, isRevert, isDependencyUpdate, r
       evidence
     );
   }
-  const level = reviewable.every(({ kind }) => kind === "docs") ? "note" : "warn";
+  const level = !pr.filesTruncated && reviewable.every(({ kind }) => kind === "docs") ? "note" : "warn";
   return state === "empty" ? signal("description", level, "Description is empty", "A sentence on what changed and why would help reviewers.", evidence) : signal(
     "description",
     level,
@@ -1764,13 +1908,17 @@ function descriptionSignal({ pr, files, isSmall, isRevert, isDependencyUpdate, r
     evidence
   );
 }
-function testsSignal({ pr, graph, files, reviewable, isRevert }) {
+function withoutTestCoverage(source, tests, graph) {
+  const covered = new Set(walk(tests, (path) => graph.importsOf(path)).map(({ path }) => path));
+  return source.filter((file) => !knownPaths(file).some((path) => covered.has(path)));
+}
+function testsSignal({ pr, graph, files, reviewable }) {
   const source = largestFirst(reviewable.filter(({ kind }) => kind === "source"));
   if (source.length === 0) {
-    return signal("tests", "ok", "No tests expected", "No application source was added or edited.", pathsOf(files));
+    return pr.filesTruncated ? signal("tests", "ok", "Tests not checked", "The listed files contain no application source. Files that were not listed may.", pathsOf(files)) : signal("tests", "ok", "No tests expected", "No application source was added or edited.", pathsOf(files));
   }
   const tests = files.filter(({ kind }) => kind === "test");
-  const updatedTests = tests.filter(({ status }) => status !== "removed");
+  const updatedTests = tests.filter(({ status, lines: lines2 }) => status !== "removed" && lines2 > 0);
   if (updatedTests.length > 0) {
     return signal(
       "tests",
@@ -1782,45 +1930,48 @@ function testsSignal({ pr, graph, files, reviewable, isRevert }) {
   }
   const judged = source.filter(({ path }) => !hasInlineTests(path));
   const lines = totalLines(judged);
-  const exemption = judged.length === 0 ? "Tests in this language usually live inside source files, so file paths cannot show whether they changed." : pr.filesTruncated ? "GitHub did not list every changed file, so tests may have changed without showing here." : pr.draft ? "No test file changed yet. This is a draft, so tests may still follow." : isRevert ? "This is a revert, so no new tests are expected." : lines <= SMALL_CHANGE_LINES ? `Only ${plural(lines, "source line")} changed, so new tests may not be needed.` : null;
+  const exemption = judged.length === 0 ? "Tests in this language usually live inside source files, so file paths cannot show whether they changed." : pr.draft ? "No test file changed yet. This is a draft, so tests may still follow." : lines <= SMALL_CHANGE_LINES ? `Only ${plural(lines, "source line")} changed, so new tests may not be needed.` : null;
   if (exemption) return signal("tests", "ok", "Tests not checked", exemption, pathsOf(source));
   const evidence = pathsOf(judged);
-  const summary = `${plural(lines, "line")} changed in ${plural(judged.length, "source file")}, with no test file added or updated.`;
-  if (tests.length > 0) {
+  const summary = `${plural(lines, "line")} changed in ${plural(judged.length, "source file")}, with no test file added or updated${pr.filesTruncated ? " among the listed files" : ""}.`;
+  const removedTests = tests.filter(({ status }) => status === "removed");
+  if (removedTests.length > 0) {
     return signal(
       "tests",
       "warn",
       "Tests were removed, none updated",
-      `${summary} ${plural(tests.length, "test file was", "test files were")} deleted.`,
-      [...pathsOf(tests), ...evidence]
+      `${summary} ${plural(removedTests.length, "test file was", "test files were")} deleted.`,
+      [...pathsOf(removedTests), ...evidence]
     );
   }
   const existing = graph?.dependents(judged.flatMap(knownPaths)).filter(({ path }) => kindOf(path) === "test") ?? [];
+  const uncovered = graph ? withoutTestCoverage(judged, pathsOf(existing), graph) : judged;
+  const level = totalLines(uncovered) >= UNTESTED_WARN_LINES ? "warn" : "note";
   if (existing.length > 0) {
     return signal(
       "tests",
-      "note",
+      level,
       "No tests changed",
-      `${summary} ${plural(existing.length, "existing test file depends", "existing test files depend")} on this code; check that the new behaviour is covered.`,
+      `${summary} ${plural(existing.length, "existing test file depends", "existing test files depend")} on this change; check that the new behaviour is covered.`,
       [...evidence.slice(0, MAX_EVIDENCE / 2), ...pathsOf(existing)]
     );
   }
-  return signal("tests", lines >= UNTESTED_WARN_LINES ? "warn" : "note", "No tests changed", summary, evidence);
+  return signal("tests", level, "No tests changed", summary, evidence);
 }
 function isMechanical(files) {
-  const median = files.map(({ lines }) => lines).sort((a, b) => a - b)[Math.floor(files.length / 2)] ?? 0;
-  return files.length >= MECHANICAL_MIN_FILES && median <= MECHANICAL_MEDIAN_LINES;
+  return files.length >= MECHANICAL_MIN_FILES && files.every(({ lines }) => lines <= MECHANICAL_MAX_LINES_PER_FILE);
 }
-function scopeSignal({ pr, graph, files, reviewable, isRevert }) {
+function scopeSignal({ pr, graph, files, reviewable }) {
   const source = reviewable.filter(({ kind }) => kind === "source");
   const areas = groupByArea(source.map((file) => ({ ...file, graphPaths: knownPaths(file) }))).filter(({ lines }) => lines >= MIN_AREA_LINES);
   const evidence = areas.flatMap(({ paths }) => paths.slice(0, 1));
   const fallbackEvidence = evidence.length > 0 ? evidence : pathsOf(largestFirst(files));
-  const ok = (detail) => signal("scope", "ok", "Scope looks focused", detail, fallbackEvidence);
+  const ok = (detail) => signal("scope", "ok", pr.filesTruncated ? "Scope of the listed files" : "Scope looks focused", detail, fallbackEvidence);
+  const among = pr.filesTruncated ? " among the listed files" : "";
   if (areas.length < UNRELATED_AREAS_NOTE) {
-    return ok(areas.length === 0 ? "No area has a substantial source change." : `Source changes sit in ${plural(areas.length, "area")}.`);
+    return ok(source.length === 0 ? `No application source was added or edited${among}.` : `Fewer than ${UNRELATED_AREAS_NOTE} areas have ${MIN_AREA_LINES} or more changed source lines${among}.`);
   }
-  if (pr.draft || isRevert) return ok(`${plural(areas.length, "area")} changed. Scope is not judged for drafts and reverts.`);
+  if (pr.draft) return ok(`${plural(areas.length, "area")} changed. Scope is not judged for drafts.`);
   if (isMechanical(source)) return ok(`${plural(source.length, "source file")} changed by a few lines each, which looks like one repeated edit.`);
   const known = graph ? areasInGraph(areas, graph) : [];
   if (graph && known.length > 0) {
@@ -1843,7 +1994,7 @@ function scopeSignal({ pr, graph, files, reviewable, isRevert }) {
     evidence
   );
 }
-function sizeSignal({ pr, files, reviewable, reviewableLines, isRevert }) {
+function sizeSignal({ pr, files, reviewable, reviewableLines }) {
   const derived = files.filter(({ kind }) => kind === "derived").length;
   const removed = files.filter(({ kind, status }) => kind !== "derived" && status === "removed").length;
   const testLines = totalLines(reviewable.filter(({ kind }) => kind === "test"));
@@ -1853,29 +2004,49 @@ function sizeSignal({ pr, files, reviewable, reviewableLines, isRevert }) {
     removed > 0 ? `Not counted: ${plural(removed, "deleted file")}.` : ""
   ].filter((part) => part !== "").join(" ");
   const evidence = pathsOf(largestFirst(reviewable.length > 0 ? reviewable : files));
-  if (reviewableLines <= LARGE_CHANGE_LINES || pr.draft || isRevert) return signal("size", "ok", "Size", detail, evidence);
+  if (pr.filesTruncated) {
+    return signal(
+      "size",
+      "warn",
+      "Not every changed file was checked",
+      `Only the first ${plural(files.length, "file")} could be listed, and every check here covers those alone. ${detail}`,
+      evidence
+    );
+  }
+  if (reviewableLines <= LARGE_CHANGE_LINES || pr.draft) return signal("size", "ok", "Size", detail, evidence);
   return reviewableLines > VERY_LARGE_CHANGE_LINES ? signal("size", "warn", "Very large change", `${detail} Splitting it would make review easier.`, evidence) : signal("size", "note", "Large change", detail, evidence);
 }
-function sensitiveSignal({ files, isDependencyUpdate }) {
+function sensitiveSignal({ pr, files, isDependencyUpdate }) {
   const matches = findSensitive(files.flatMap(knownPaths));
+  const evidence = matches.flatMap(({ paths }) => paths);
+  const touched = `Touches ${matches.map(({ label }) => label).join(", ")}.`;
+  const misleading = pathsOf(files.filter(({ status }) => status !== "removed")).filter(isMisleading);
+  if (misleading.length > 0) {
+    return signal(
+      "sensitive",
+      "warn",
+      "File names contain hidden characters",
+      `${plural(misleading.length, "path has", "paths have")} control, bidirectional or zero-width characters, which can make a name look like another.` + (matches.length > 0 ? ` ${touched}` : ""),
+      [.../* @__PURE__ */ new Set([...misleading, ...evidence])]
+    );
+  }
   if (matches.length === 0) {
     return signal(
       "sensitive",
       "ok",
-      "No sensitive paths",
-      "No workflow, auth, crypto, install, container or dependency file was recognised by path.",
+      pr.filesTruncated ? "No sensitive paths among the listed files" : "No sensitive paths",
+      `No workflow, auth, crypto, install, container or dependency manifest was recognised by path${pr.filesTruncated ? ", but only the listed files were checked" : ""}.`,
       pathsOf(files)
     );
   }
-  const evidence = matches.flatMap(({ paths }) => paths);
   if (isDependencyUpdate && matches.every(({ paths }) => paths.every(isManifest))) {
-    return signal("sensitive", "ok", "Dependency update", "Only dependency files and docs changed.", evidence);
+    return signal("sensitive", "ok", "Dependency update", "Versions changed in dependency files, and nothing else but docs.", evidence);
   }
   return signal(
     "sensitive",
     "note",
     "Worth a closer look",
-    `Touches ${matches.map(({ label }) => label).join(", ")}. Small edits here can have wide effects.`,
+    `${touched} Small edits here can have wide effects.`,
     evidence
   );
 }
@@ -1884,14 +2055,17 @@ function generatedSignal({ pr, files }) {
   const locks = lockfilesWithoutManifest(pathsOf(files)).filter((path) => live.some((file) => file.path === path));
   const outputs = pathsOf(live.filter(({ path }) => isBuildOutput(path)));
   if (locks.length === 0 && outputs.length === 0) {
-    const derived = files.filter(({ kind }) => kind === "derived");
-    return signal(
-      "generated",
-      "ok",
-      "Generated files look consistent",
-      derived.length > 0 ? "Each lockfile changed together with its manifest, and no build output changed on its own." : "No generated file changed.",
-      pathsOf(derived.length > 0 ? derived : files)
-    );
+    const lockfiles = pathsOf(live.filter(({ path }) => isLockfile(path)));
+    if (pr.filesTruncated) {
+      return signal(
+        "generated",
+        "ok",
+        "Generated files not fully checked",
+        "No mismatch was found among the listed files. Files that were not listed may have one.",
+        pathsOf(files)
+      );
+    }
+    return lockfiles.length > 0 ? signal("generated", "ok", "Lockfile looks consistent", "No lockfile changed without a manifest of its kind.", lockfiles) : signal("generated", "ok", "No generated files to check", "No lockfile or build output was added or edited.", pathsOf(files));
   }
   if (pr.filesTruncated) {
     return signal(
@@ -1902,17 +2076,17 @@ function generatedSignal({ pr, files }) {
       [...outputs, ...locks]
     );
   }
-  const hasPossibleSource = files.some(({ path, kind }) => isManifest(path) || isLockfile(path) || kind === "source" || kind === "support" || kind === "other");
+  const titleNamesDependencies = /\b(bump|deps?|dependenc(y|ies)|lock ?files?|audit)\b/i.test(pr.title);
+  const hasPossibleSource = files.some(({ path, kind }) => isManifest(path) || titleNamesDependencies && isLockfile(path) || canProduceOutput(path, kind));
   if (outputs.length > 0 && !hasPossibleSource) {
     return signal(
       "generated",
       "warn",
       "Build output changed without its source",
-      `${plural(outputs.length, "generated file")} changed, but nothing that would produce them did. The next build may overwrite this.`,
+      `${plural(outputs.length, "generated file")} changed, but no source or configuration that could produce them did. The next build may overwrite this.`,
       outputs
     );
   }
-  const titleNamesDependencies = /\b(bump|deps?|dependenc(y|ies)|lock ?files?|audit)\b/i.test(pr.title);
   if (locks.length > 0 && !titleNamesDependencies) {
     return signal(
       "generated",
@@ -1926,7 +2100,7 @@ function generatedSignal({ pr, files }) {
     "generated",
     "ok",
     "Generated files look consistent",
-    locks.length > 0 ? "A lockfile changed on its own, which fits a dependency update." : "Build output changed together with other files.",
+    locks.length > 0 ? "A lockfile changed without its manifest, which fits the dependency update named in the title." : "Build output changed together with other files.",
     [...outputs, ...locks]
   );
 }
@@ -1953,10 +2127,6 @@ function analyzePullRequest(pr, graph) {
 // src/core/pr/escape.ts
 var MAX_CODE_CHARS = 160;
 var MAX_TEXT_CHARS = 400;
-var INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
-function showInvisible(text2) {
-  return text2.replace(INVISIBLE, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`);
-}
 function shorten(text2, limit) {
   const chars = [...text2];
   if (chars.length <= limit) return text2;
@@ -1974,28 +2144,37 @@ function plainText(text2) {
   return shorten(showInvisible(text2), MAX_TEXT_CHARS).replace(/@|#(?=\d)|:(?=\/\/)|\bwww(?=\.)/gi, (match) => `${match}\u200B`).replace(/[&<>"'`*_~[\]()!|\\{}$]/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
+// src/core/pr/impact.ts
+function filesWithoutImpact(changed) {
+  return changed.filter(({ path }) => isCode(path) && !hasReadableImports(path));
+}
+
 // src/core/pr/markdown.ts
 var REPORT_MARKER = "<!-- repocity-report -->";
 var MAX_REPORT_CHARS = 6e4;
 var MAX_IMPACTED_LISTED = 100;
 var MAX_EVIDENCE_LISTED = 5;
-var MAX_NOTES = 5;
+var MAX_NOTES = 6;
 var LEVEL_ORDER = { warn: 0, note: 1, ok: 2 };
 var LEVEL_LABEL = { warn: "Check", note: "Note", ok: "OK" };
-function resultLine(report2) {
+function resultLine({ filesTruncated }, report2) {
   const checks = report2.signals.filter(({ level }) => level === "warn").length;
   const notes = report2.signals.filter(({ level }) => level === "note").length;
   const parts = [checks > 0 ? plural(checks, "thing to check", "things to check") : "", notes > 0 ? plural(notes, "note") : ""].filter((part) => part !== "");
-  return `**RepoCity:** ${parts.length > 0 ? parts.join(", ") : "nothing needs attention"}`;
+  const quiet = filesTruncated ? "nothing found in the files that were checked" : "nothing needs attention";
+  return `**RepoCity:** ${parts.length > 0 ? parts.join(", ") : quiet}`;
 }
-function impactSummary({ impacted, impactKnown }) {
+function impactSummary({ filesTruncated }, { changed, impacted, impactKnown }) {
   if (!impactKnown) return "Impact on other files is unknown: no dependency map was available.";
-  if (impacted.length === 0) return "No other file was found that depends on them.";
-  return `${plural(impacted.length, "other file depends", "other files depend")} on them, directly or indirectly.`;
+  const unchecked = filesWithoutImpact(changed).length;
+  const them = filesTruncated ? "the listed ones" : "them";
+  const found = impacted.length > 0 ? `${plural(impacted.length, "other file depends", "other files depend")} on ${them}, directly or indirectly.` : unchecked === changed.length && unchecked > 0 ? "" : `No other JavaScript, TypeScript or Python file was found that imports ${them}.`;
+  const gap = unchecked > 0 ? `Impact is unknown for ${plural(unchecked, "changed file")} in languages whose imports RepoCity cannot read.` : "";
+  return [found, gap].filter((part) => part !== "").join(" ");
 }
 function changeLine(pr, report2) {
   const files = `${pr.filesTruncated ? "at least " : ""}${plural(report2.changed.length, "file")}`;
-  return `${inlineCode(pr.title)} changes ${files}. ${impactSummary(report2)}`;
+  return `${inlineCode(pr.title)} changes ${files}. ${impactSummary(pr, report2)}`;
 }
 function attentionItem({ id, level, title, detail, evidence }) {
   const listed = id === "description" ? "" : evidence.slice(0, MAX_EVIDENCE_LISTED).map(inlineCode).join(", ");
@@ -2028,10 +2207,11 @@ function renderReportMarkdown(pr, report2, options = {}) {
   const attention = ordered.filter(({ level }) => level !== "ok");
   const passed = ordered.filter(({ level }) => level === "ok");
   const notes = [...options.notes ?? []];
+  if (report2.impactKnown) notes.push("Imports are read from JavaScript, TypeScript and Python files only, so importers in Vue, Svelte or other files are not listed.");
   if (report2.impactKnown && report2.changed.some(({ status, previousPath }) => status === "renamed" && previousPath === void 0)) {
     notes.push("GitHub did not give the old path of every renamed file, so files that import those are not listed as impacted.");
   }
-  const before = [REPORT_MARKER, resultLine(report2), changeLine(pr, report2)];
+  const before = [REPORT_MARKER, resultLine(pr, report2), changeLine(pr, report2)];
   if (attention.length > 0) before.push(attention.map(attentionItem).join("\n"));
   const after = [];
   if (passed.length > 0) {
@@ -2164,48 +2344,13 @@ function parseEvent(payload) {
   return { number, baseBranch, isPrivate: property(property(payload, "repository"), "private") !== false };
 }
 
-// src/core/graph.ts
-function index(edges, key, value) {
-  const sets = /* @__PURE__ */ new Map();
-  for (const edge of edges) {
-    if (edge.from === edge.to) continue;
-    const existing = sets.get(edge[key]);
-    if (existing) existing.add(edge[value]);
-    else sets.set(edge[key], /* @__PURE__ */ new Set([edge[value]]));
-  }
-  return new Map([...sets].map(([path, neighbours]) => [path, [...neighbours].sort(compareText)]));
-}
-function walk(starts, next) {
-  const seen = new Set(starts);
-  const queue = [...seen].map((path) => ({ path, distance: 0 }));
-  const startCount = queue.length;
-  for (const { path, distance } of queue) {
-    for (const neighbour of next(path)) {
-      if (seen.has(neighbour)) continue;
-      seen.add(neighbour);
-      queue.push({ path: neighbour, distance: distance + 1 });
-    }
-  }
-  return queue.slice(startCount);
-}
-function createGraph(edges) {
-  const imports = index(edges, "from", "to");
-  const importers = index(edges, "to", "from");
-  const importedBy = (path) => importers.get(path) ?? [];
-  return {
-    importsOf: (path) => imports.get(path) ?? [],
-    importedBy,
-    dependents: (paths) => walk(paths, importedBy)
-  };
-}
-
 // action/impact.ts
 var GRAPH_TIMEOUT_MS = 18e4;
 var unknown = (reason) => ({ graph: null, notes: [reason] });
 async function loadImpact({ repository, token }, event, fetch) {
   if (event.isPrivate) return unknown("Dependency maps are available for public repositories only.");
   try {
-    const { meta, edges, coverage } = await loadRepository(repository, { token, fetch, signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS) });
+    const { meta, edges, coverage } = await loadRepository(repository, { token, fetch, history: false, signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS) });
     if (coverage.sourceFiles === 0) return unknown("No source file in a language RepoCity can read imports from was found.");
     if (coverage.sourceFilesAnalysed === 0) return unknown("The source files could not be read, so no dependency map was built.");
     const notes = [`Dependencies come from ${meta.defaultBranch} at ${meta.commitSha.slice(0, 7)}, before this change.`];

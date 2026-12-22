@@ -3,8 +3,11 @@ import { extractDependencies } from '../../src/core/dependencies.ts';
 
 /** Each file is given by its contents. Returns edges as "from > to". */
 function edgesOf(files: Record<string, string>): string[] {
-  const { edges } = extractDependencies({ paths: new Set(Object.keys(files)), sources: new Map(Object.entries(files)) });
-  return edges.map(({ from, to }) => `${from} > ${to}`);
+  return resultOf(files).edges.map(({ from, to }) => `${from} > ${to}`);
+}
+
+function resultOf(files: Record<string, string>) {
+  return extractDependencies({ paths: new Set(Object.keys(files)), sources: new Map(Object.entries(files)) });
 }
 
 function exportsOf(path: string, source: string): string[] {
@@ -56,6 +59,12 @@ describe('JavaScript and TypeScript imports', () => {
     'const link = <b>https://example.com/</b>',
   ])('keeps its place after %j', (line) => {
     expect(edgesOf({ 'a.ts': '', 'main.tsx': `${line}\nimport "./a"` })).toEqual(['main.tsx > a.ts']);
+  });
+
+  it('reads the first import after a byte order mark', () => {
+    expect(edgesOf({ 'a.ts': '', 'main.ts': '\ufeffimport "./a"' })).toEqual(['main.ts > a.ts']);
+    expect(edgesOf({ 'a.py': '', 'main.py': '\ufeffimport a' })).toEqual(['main.py > a.py']);
+    expect(exportsOf('x.py', '\ufeffname = 1')).toEqual(['name']);
   });
 
   it('finds imports inside template substitutions', () => {
@@ -131,6 +140,22 @@ describe('JavaScript and TypeScript exports', () => {
     expect(exportsOf('x.ts', source)).toEqual(['a', 'b', 'd', 'e', 'g', 'h', 'I', 'J', 'K', 'L', 'm', 'o', 'P', 'q', 'default']);
   });
 
+  it.each<[string, string[]]>([
+    ['export const a = 1, b = 2', ['a', 'b']],
+    ['export let a, b = f(no, no2), { c } = d,\n  e: string = ""\nno3, no4 = 5', ['a', 'b', 'c', 'e']],
+    ['export const a: Map<string, no> = new Map<string, no>(), b = <T, no = T>(x: T, no2 = 1) => x, c = 3;no3, no4 = 1', ['a', 'b', 'c']],
+    ['export const a = ";", b = [1, no = 2], c = { no: 1, no2: 2 }\nexport const d = 1', ['a', 'b', 'c', 'd']],
+  ])('names every variable in %j', (source, names) => {
+    expect(exportsOf('x.ts', source)).toEqual(names);
+  });
+
+  it('marks a file that re-exports everything from another, even past the cap on names', () => {
+    const many = Array.from({ length: 60 }, (_, index) => `export const v${index} = 1`).join('\n');
+    expect(exportsOf('x.ts', 'export const a = 1\nexport * from "./b"')).toEqual(['*', 'a']);
+    expect(exportsOf('x.ts', `${many}\nexport * from "./b"`)).toContain('*');
+    expect(exportsOf('x.ts', 'export * as b from "./b"')).toEqual(['b']);
+  });
+
   it('names CommonJS exports', () => {
     expect(exportsOf('x.js', 'exports.a = 1\nmodule.exports.b = 2\nif (x) { exports.no = 1 }')).toEqual(['a', 'b']);
     expect(exportsOf('x.js', 'exports = module.exports = createApp;\nother.exports.no = 1')).toEqual(['createApp']);
@@ -181,6 +206,7 @@ describe('Python', () => {
 describe('hostile input', () => {
   it.each([
     '/*', "\\'", "'\n", '`', '`${', 'import ', 'import {', 'export {', '(\\/', '{', 'module.exports = {', 'export type ',
+    "\\'\\\n", 'export const a = (\n', 'export const a = <', 'export let {,', '}export const a=', 'export * from ',
     'require("', 'import * as ', "'''a", 'from .', 'from a import (', 'a.', '\\',
   ])('reads a file full of %j in linear time', (unit) => {
     const source = unit.repeat(Math.floor(300_000 / unit.length));
@@ -188,6 +214,26 @@ describe('hostile input', () => {
     edgesOf({ 'a.ts': source, 'a.py': source });
     // Quadratic behaviour on this much input takes minutes; the margin is for slow machines.
     expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  it('reads a Python import with a huge module path and as many names in linear time', () => {
+    const start = performance.now();
+    expect(edgesOf({ 'a.py': '', 'main.py': `from ${'a.'.repeat(50_000)}a import ${'b,'.repeat(50_000)}b\nimport a` })).toEqual(['main.py > a.py']);
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  it('gives up on a repository that needs too much work, and says which files it left out', { timeout: 30_000 }, () => {
+    const paths = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [
+      `x${'y'.repeat(index)}*`, Array.from({ length: 10 }, (_unused, target) => `t${target}/*`),
+    ]));
+    const imports = (file: number): string => Array.from({ length: 1000 }, (_, index) => `import "x${file}_${index}"`).join('\n');
+    const files = Object.fromEntries(Array.from({ length: 400 }, (_, index) => [`f${String(index).padStart(3, '0')}.ts`, `import "./target"\n${imports(index)}`]));
+    const { edges, skipped } = resultOf({ ...files, 'target.ts': '', 'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths } }) });
+    expect(edges.length).toBeGreaterThan(0);
+    expect(skipped.size).toBeGreaterThan(0);
+    // Every script is either fully resolved or reported, never half done.
+    expect(edges.length + skipped.size).toBe(401);
+    expect(edges.some(({ from }) => skipped.has(from))).toBe(false);
   });
 
   it('is not confused by prototype property names', () => {

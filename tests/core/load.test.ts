@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadPullRequest, loadRepository, type LoadOptions } from '../../src/core/github/load.ts';
 import { RepoCityError, type LoadProgress } from '../../src/core/types.ts';
 import { SHA } from './helpers.ts';
@@ -231,6 +231,66 @@ describe('loadRepository', () => {
     expect(late.calls.some((call) => !isApi(call))).toBe(false);
   });
 
+  it('skips history when asked, and says that no commit was sampled', async () => {
+    const { calls, result } = load({}, { history: false });
+    const city = await result;
+    expect(calls.filter(isApi)).toHaveLength(3);
+    expect(city.meta.commitSha).toBe(SHA);
+    expect(city.coverage.commitsSampled).toBe(0);
+    expect(city.files.every(({ changes }) => changes === 0)).toBe(true);
+    expect(city.edges).toHaveLength(2);
+  });
+
+  it('gives up on a request that takes too long', async () => {
+    const timer = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal);
+    try {
+      const hangs: Handler = (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(new Error('aborted')); });
+        timer.abort();
+      });
+      const error = await failure(load({ [REPO]: hangs }).result);
+      expect(error).toMatchObject({ code: 'network', message: 'GitHub took too long to answer.' });
+      expect(timeout.mock.calls[0]?.[0]).toBeLessThanOrEqual(60_000);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('stops reading a JSON response at 40 MB', async () => {
+    let megabytes = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        megabytes += 1;
+        if (megabytes > 60) controller.close();
+        else controller.enqueue(new Uint8Array(1_000_000).fill(32));
+      },
+    });
+    expect((await failure(load({ [REPO]: () => new Response(endless) }).result)).code).toBe('bad-response');
+    expect(megabytes).toBeLessThan(45);
+  });
+
+  it('asks for at most 20 MB of source', async () => {
+    const tree = Array.from({ length: 100 }, (_, index) => blob(`src/f${index}.ts`, 290_000));
+    const { calls, result } = load({ [TREE]: { tree } });
+    expect((await result).coverage.sourceFiles).toBe(100);
+    expect(calls.filter((call) => !isApi(call))).toHaveLength(Math.floor(20_000_000 / 290_000));
+  });
+
+  it('reads at most 200,000 tree entries and reports the rest as truncated', async () => {
+    const tree = [...Array.from({ length: 200_000 }, () => blob('README.md')), blob('late.md')];
+    const city = await load({ [TREE]: { truncated: false, tree } }).result;
+    expect(city.files.map(({ path }) => path)).toEqual(['README.md']);
+    expect(city.coverage.treeTruncated).toBe(true);
+  });
+
+  it('leaves out paths it could not ask for or draw', async () => {
+    const paths = ['\ud800.ts', 'a\tb.ts', `${'d/'.repeat(64)}x.ts`, 'ok.ts'];
+    const city = await load({ [TREE]: { tree: paths.map((path) => blob(path)) } }).result;
+    expect(city.files.map(({ path }) => path)).toEqual(['ok.ts']);
+    expect(city.coverage.filesOmitted).toBe(3);
+  });
+
   it('rejects an invalid name without a request', async () => {
     const { calls, fetch } = mockGitHub();
     expect((await failure(loadRepository({ owner: 'acme', name: '..' }, { fetch }))).code).toBe('invalid-input');
@@ -255,30 +315,44 @@ describe('loadPullRequest', () => {
     });
   });
 
-  it('keeps the old path of a renamed file only when it is a valid path', async () => {
+  it('keeps the old path of a renamed file, and only of a renamed file', async () => {
     const files = [
-      file('new.ts', { status: 'renamed', previous_filename: 'old.ts' }),
-      file('climbs.ts', { status: 'renamed', previous_filename: '../../old.ts' }),
-      file('long.ts', { status: 'renamed', previous_filename: 'x'.repeat(5000) }),
-      file('bare.ts', { status: 'renamed' }),
+      file('new.ts', { status: 'renamed', previous_filename: 'old\t.ts' }), file('bare.ts', { status: 'renamed' }),
       file('copy.ts', { status: 'copied', previous_filename: 'old.ts' }),
     ];
-    const result = await loadPull({ [PULL]: { ...pull, changed_files: files.length }, [`${PULL}/files`]: files }).result;
-    expect(result.files).toHaveLength(files.length);
-    expect(result.files.filter((changed) => 'previousPath' in changed)).toEqual([
-      { path: 'new.ts', previousPath: 'old.ts', status: 'renamed', additions: 1, deletions: 2 },
-    ]);
+    const result = await loadPull({ [PULL]: { ...pull, changed_files: 3 }, [`${PULL}/files`]: files }).result;
+    expect(result.files.map(({ previousPath }) => previousPath)).toEqual(['old\t.ts', undefined, undefined]);
+    expect(result.files.filter((changed) => 'previousPath' in changed)).toHaveLength(1);
   });
 
-  it('stops at 300 files and says so', async () => {
+  it('never hides a listed file, whatever its name', async () => {
+    const long = 'x'.repeat(5000);
+    const names = ['.github/workflows/de\x7fploy.yml', 'src/lo\tgin.ts', `${'d/'.repeat(80)}deep.ts`, '\ud800.ts', '../up.ts', `${long}1`, `${long}2`];
+    const { files, filesTruncated } = await loadPull({
+      [PULL]: { ...pull, changed_files: names.length },
+      [`${PULL}/files`]: names.map((name) => file(name, { additions: name.startsWith('src') ? null : 1 })),
+    }).result;
+    expect(files.slice(0, 3).map(({ path }) => path)).toEqual(names.slice(0, 3));
+    expect(files).toHaveLength(names.length);
+    expect(filesTruncated).toBe(false);
+    expect(files.at(-1)?.path).toMatch(/^x+\u2026 \(shortened\)$/);
+    expect(() => files.map(({ path }) => encodeURIComponent(path))).not.toThrow();
+  });
+
+  it('refuses a list with an entry it cannot name', async () => {
+    const { result } = loadPull({ [PULL]: pull, [`${PULL}/files`]: [file('a.ts'), { status: 'modified' }] });
+    expect((await failure(result)).code).toBe('bad-response');
+  });
+
+  it('stops at 1,000 files and says so', async () => {
     const { calls, result } = loadPull({
-      [PULL]: { ...pull, changed_files: 950 },
+      [PULL]: { ...pull, changed_files: 1250 },
       [`${PULL}/files`]: (url: URL) => json(Array.from({ length: 100 }, (_, index) => file(`p${url.searchParams.get('page') ?? ''}/${index}.ts`))),
     });
     const { files, filesTruncated } = await result;
-    expect(files).toHaveLength(300);
+    expect(files).toHaveLength(1000);
     expect(filesTruncated).toBe(true);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(11);
   });
 
   it('keeps the first page when a later one is rate limited', async () => {

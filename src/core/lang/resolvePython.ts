@@ -1,7 +1,9 @@
-import { baseName, directoryOf } from '../files.ts';
+import { baseName, directoryOf, MAX_PATH_DEPTH, MAX_PATH_LENGTH } from '../files.ts';
 import type { PythonImport } from './python.ts';
+import type { FileLookup } from './resolveScript.ts';
 
 const INIT_FILES = ['__init__.py', '__init__.pyi'];
+const MAX_NAMES = 1000;
 
 function join(directory: string, name: string): string {
   return directory === '' ? name : `${directory}/${name}`;
@@ -10,8 +12,8 @@ function join(directory: string, name: string): string {
 /** Maps an import statement to the files it loads. Third-party modules map to nothing. */
 export type PythonResolver = (importer: string, statement: PythonImport) => string[];
 
-export function createPythonResolver(paths: ReadonlySet<string>): PythonResolver {
-  const isPackage = (directory: string): boolean => INIT_FILES.some((init) => paths.has(join(directory, init)));
+export function createPythonResolver(paths: Iterable<string>, files: FileLookup): PythonResolver {
+  const isPackage = (directory: string): boolean => INIT_FILES.some((init) => files.has(join(directory, init)));
 
   /** For each top-level package, the directories that contain it: '' or 'src' in most repositories. */
   const packageRoots = new Map<string, Set<string>>();
@@ -25,18 +27,18 @@ export function createPythonResolver(paths: ReadonlySet<string>): PythonResolver
     else packageRoots.set(baseName(directory), new Set([parent]));
   }
 
-  const resolveModule = (directory: string, module: readonly string[]): string | null => {
-    const path = module.reduce(join, directory);
+  const resolveModule = (path: string): string | null => {
     const candidates = [...INIT_FILES.map((init) => join(path, init)), `${path}.py`, `${path}.pyi`];
-    return candidates.find((candidate) => paths.has(candidate)) ?? null;
+    return candidates.find((candidate) => files.has(candidate)) ?? null;
   };
 
   const resolveFrom = (directory: string, { module, names }: PythonImport): string[] => {
-    const self = resolveModule(directory, module);
+    const path = module.reduce(join, directory);
+    const self = resolveModule(path);
     if (names === null) return self ? [self] : [];
     const found = new Set<string>();
     for (const name of names) {
-      const target = (name === '*' ? null : resolveModule(directory, [...module, name])) ?? self;
+      const target = (name === '*' ? null : resolveModule(join(path, name))) ?? self;
       if (target) found.add(target);
     }
     return [...found];
@@ -59,16 +61,18 @@ export function createPythonResolver(paths: ReadonlySet<string>): PythonResolver
     return roots;
   };
 
-  return (importer, statement) => {
-    if (statement.level === 0) {
-      for (const root of searchRoots(importer, statement.module[0] ?? '')) {
+  return (importer, { level: dots, module, names }) => {
+    if (module.length > MAX_PATH_DEPTH || module.join('/').length > MAX_PATH_LENGTH) return [];
+    const statement = { level: dots, module, names: names && [...new Set(names)].filter((name) => name.length <= MAX_PATH_LENGTH).slice(0, MAX_NAMES) };
+    if (dots === 0) {
+      for (const root of searchRoots(importer, module[0] ?? '')) {
         const found = resolveFrom(root, statement);
         if (found.length > 0) return found;
       }
       return [];
     }
     let directory = directoryOf(importer);
-    for (let level = 1; level < statement.level; level += 1) {
+    for (let level = 1; level < dots; level += 1) {
       if (directory === '') return [];
       directory = directoryOf(directory);
     }

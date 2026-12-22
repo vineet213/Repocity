@@ -1,7 +1,7 @@
 import { assembleCity, MAX_SOURCE_BYTES, selectSources, type SourceEntry } from '../assemble.ts';
-import { isRepoPath } from '../files.ts';
+import { replaceLoneSurrogates } from '../files.ts';
 import { isCount, isObject, type JsonObject } from '../json.ts';
-import { isPullNumber, isRepoRef } from '../parseInput.ts';
+import { isCommitSha, isPullNumber, isRepoRef } from '../parseInput.ts';
 import {
   RepoCityError, type CitySnapshot, type LoadProgress, type LoadStage, type PullFile, type PullFileStatus, type PullRequest, type RepoRef,
 } from '../types.ts';
@@ -14,6 +14,8 @@ export interface LoadOptions {
   signal?: AbortSignal;
   onProgress?: (p: LoadProgress) => void;
   fetch?: typeof globalThis.fetch;
+  /** False skips the commit sample and saves its requests. Every file then has 0 changes. Default true. */
+  history?: boolean;
 }
 
 const COMMIT_SAMPLE = 15;
@@ -23,8 +25,9 @@ const MAX_TOTAL_SOURCE_BYTES = 20_000_000;
 const MAX_TREE_ENTRIES = 200_000;
 const CONCURRENCY = 8;
 const PULL_PAGE_SIZE = 100;
-const MAX_PULL_PAGES = 3;
-const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const MAX_PULL_PAGES = 10;
+/** Git allows longer paths, but nobody reads them. */
+const MAX_PULL_PATH_LENGTH = 4096;
 
 type Report = (stage: LoadStage, done: number, total: number) => void;
 
@@ -33,7 +36,7 @@ function badResponse(what: string): RepoCityError {
 }
 
 function text(value: unknown, maxLength: number): string | null {
-  return typeof value === 'string' ? value.slice(0, maxLength) : null;
+  return typeof value === 'string' ? replaceLoneSurrogates(value.slice(0, maxLength)) : null;
 }
 
 function checkRef(ref: RepoRef): void {
@@ -60,11 +63,13 @@ async function fetchRepository(client: GitHubClient, { owner, name }: RepoRef): 
 
 interface CommitInfo { sha: string; isMerge: boolean }
 
-async function fetchCommits(client: GitHubClient, { ref, defaultBranch }: RepositoryInfo): Promise<{ head: string; commits: CommitInfo[] }> {
-  const json = await client.getJson(['repos', ref.owner, ref.name, 'commits'], { sha: defaultBranch, per_page: 100 });
+async function fetchCommits(
+  client: GitHubClient, { ref, defaultBranch }: RepositoryInfo, limit: number,
+): Promise<{ head: string; commits: CommitInfo[] }> {
+  const json = await client.getJson(['repos', ref.owner, ref.name, 'commits'], { sha: defaultBranch, per_page: limit });
   if (!Array.isArray(json)) throw badResponse('commit list');
-  const commits = json.slice(0, 100).flatMap((commit: unknown): CommitInfo[] => {
-    if (!isObject(commit) || typeof commit['sha'] !== 'string' || !COMMIT_SHA.test(commit['sha'])) return [];
+  const commits = json.slice(0, limit).flatMap((commit: unknown): CommitInfo[] => {
+    if (!isObject(commit) || typeof commit['sha'] !== 'string' || !isCommitSha(commit['sha'])) return [];
     return [{ sha: commit['sha'], isMerge: Array.isArray(commit['parents']) && commit['parents'].length > 1 }];
   });
   if (json.length === 0) throw new RepoCityError('empty-repository', 'This repository has no commits yet.');
@@ -148,9 +153,10 @@ export async function loadRepository(ref: RepoRef, options: LoadOptions = {}): P
   const client = createClient(options);
   const report: Report = (stage, done, total) => options.onProgress?.({ stage, done, total });
 
+  const withHistory = options.history ?? true;
   report('repository', 0, 1);
   const repository = await fetchRepository(client, ref);
-  const { head, commits } = await fetchCommits(client, repository);
+  const { head, commits } = await fetchCommits(client, repository, withHistory ? 100 : 1);
   report('repository', 1, 1);
 
   report('tree', 0, 1);
@@ -158,7 +164,9 @@ export async function loadRepository(ref: RepoRef, options: LoadOptions = {}): P
   report('tree', 1, 1);
 
   const sampleSize = options.token?.trim() ? COMMIT_SAMPLE_WITH_TOKEN : COMMIT_SAMPLE;
-  const { changes, commitsSampled } = await sampleChanges(client, repository.ref, commits, sampleSize, report);
+  const { changes, commitsSampled } = withHistory
+    ? await sampleChanges(client, repository.ref, commits, sampleSize, report)
+    : { changes: new Map<string, number>(), commitsSampled: 0 };
   const sources = await fetchSources(client, repository.ref, head, selectSources(entries, changes, MAX_SOURCE_FILES), report);
 
   report('graph', 0, 1);
@@ -186,31 +194,43 @@ const PULL_STATUSES = new Map<unknown, PullFileStatus>([
   ['added', 'added'], ['modified', 'modified'], ['removed', 'removed'], ['renamed', 'renamed'],
 ]);
 
-function readPullFile(value: unknown): PullFile[] {
-  if (!isObject(value)) return [];
-  const { filename: path, previous_filename: previousPath, additions, deletions } = value;
-  if (typeof path !== 'string' || !isRepoPath(path) || !isCount(additions) || !isCount(deletions)) return [];
+/** Shortened where needed, and marked so that nobody takes the result for the full path. */
+function pullPath(value: string): string {
+  return value.length > MAX_PULL_PATH_LENGTH ? `${text(value, MAX_PULL_PATH_LENGTH) ?? ''}\u2026 (shortened)` : replaceLoneSurrogates(value);
+}
+
+/**
+ * Accepts names that no city file may have, such as ones with control characters. Leaving
+ * such a file out would let the author of a pull request hide it from the report.
+ */
+function readPullFile(value: unknown): PullFile {
+  if (!isObject(value) || typeof value['filename'] !== 'string') throw badResponse('changed files');
+  const { filename, previous_filename: previousPath, additions, deletions } = value;
   const status = PULL_STATUSES.get(value['status']) ?? 'other';
-  const file: PullFile = { path, status, additions, deletions };
-  if (status === 'renamed' && typeof previousPath === 'string' && isRepoPath(previousPath)) file.previousPath = previousPath;
-  return [file];
+  return {
+    path: pullPath(filename),
+    status,
+    additions: isCount(additions) ? additions : 0,
+    deletions: isCount(deletions) ? deletions : 0,
+    ...(status === 'renamed' && typeof previousPath === 'string' ? { previousPath: pullPath(previousPath) } : {}),
+  };
 }
 
 async function fetchPullFiles(client: GitHubClient, { owner, name }: RepoRef, number: number, expected: number): Promise<PullFile[]> {
-  const files = new Map<string, PullFile>();
+  const files: PullFile[] = [];
   const pages = Math.min(MAX_PULL_PAGES, Math.ceil(expected / PULL_PAGE_SIZE));
   for (let page = 1; page <= pages; page += 1) {
     try {
       const json = await client.getJson(['repos', owner, name, 'pulls', number, 'files'], { per_page: PULL_PAGE_SIZE, page });
       if (!Array.isArray(json)) throw badResponse('changed files');
-      for (const file of json.slice(0, PULL_PAGE_SIZE).flatMap(readPullFile)) files.set(file.path, file);
+      files.push(...json.slice(0, PULL_PAGE_SIZE).map(readPullFile));
     } catch (error) {
       // Some pages are better than none; the caller marks the list as truncated.
       if (page > 1 && error instanceof RepoCityError && error.code === 'rate-limited') break;
       throw error;
     }
   }
-  return [...files.values()];
+  return files;
 }
 
 function readAuthor(json: JsonObject): string {
