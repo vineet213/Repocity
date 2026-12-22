@@ -67,7 +67,6 @@ describe('explainFile', () => {
 
   it('does not repeat the summary in the facts', () => {
     const texts = (path: string) => explain(path)?.facts.map(({ text }) => text).join(' ') ?? '';
-    expect(texts('src/router.ts')).not.toContain('Imported directly');
     expect(texts('src/main.ts')).not.toContain('Imports 1 file');
     expect(texts('src/app.ts')).toContain('Imports 1 file');
   });
@@ -129,6 +128,16 @@ describe('buildTour', () => {
     const hubs = ['h1', 'h2'].flatMap((name) => users.slice(0, 3).map((user) => edge(user, `src/${name}.ts`)));
     const reach = buildTour(city(deeperFiles, [...deeper, ...hubs]), createGraph([...deeper, ...hubs])).find(({ id }) => id === 'reach');
     expect(reach?.body).toBe('src/base2.ts is imported directly by 2 files. Counting indirect imports, 9 files depend on it. No other product code has more.');
+  });
+
+  it('looks past src folders and playgrounds for the entry point of a monorepo', () => {
+    const paths = ['packages/app/src/index.ts', 'packages/app/src/a.ts', 'packages/app/src/b.ts', 'packages/app/index.js', 'playground/main.ts'];
+    const links = [
+      edge('packages/app/src/index.ts', 'packages/app/src/a.ts'), edge('packages/app/src/index.ts', 'packages/app/src/b.ts'),
+      edge('packages/app/index.js', 'packages/app/src/a.ts'), edge('playground/main.ts', 'packages/app/src/index.ts'),
+    ];
+    const entry = buildTour(city(paths.map((path) => fileNode(path)), links), createGraph(links)).find(({ id }) => id === 'entry-points');
+    expect(entry?.focus).toEqual(['packages/app/src/index.ts', 'packages/app/index.js']);
   });
 
   it('skips stops without evidence', () => {

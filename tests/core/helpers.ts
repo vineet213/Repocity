@@ -26,7 +26,7 @@ export function city(files: FileNode[], edges: DependencyEdge[] = [], coverage: 
     schemaVersion: 1,
     meta: {
       owner: 'acme', name: 'app', description: null, defaultBranch: 'main', commitSha: SHA,
-      stars: null, source: 'snapshot', fetchedAt: '2026-01-02T03:04:05.000Z',
+      source: 'snapshot', fetchedAt: '2026-01-02T03:04:05.000Z',
     },
     files,
     edges,

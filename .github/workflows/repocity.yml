@@ -23,3 +23,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./
+        with:
+          # Set the variable when the site has its own domain.
+          city-url: ${{ vars.REPOCITY_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}

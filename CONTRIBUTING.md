@@ -6,6 +6,7 @@ You need Node.js 22 or later.
 npm ci
 npm run dev        # the site
 npm run check      # types, lint, unit tests and build
+npm run check:size # download size of the built site
 npx playwright install chromium
 npm run test:e2e   # browser tests
 ```
@@ -15,6 +16,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. Its security and honest
 ## Changing the Action
 
 `action/dist/index.mjs` is committed, because GitHub runs it directly. After changing anything in `action/` or `src/core/`, or updating esbuild, run `npm run build:action` and commit the result. CI fails when the bundle is out of date.
+
+The workflow in `.github/workflows/repocity.yml` links reports to this repository's GitHub Pages address. If the site lives elsewhere, set the repository variable `REPOCITY_URL`.
 
 ## Changing pull request signals
 

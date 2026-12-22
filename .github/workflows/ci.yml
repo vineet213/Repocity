@@ -24,7 +24,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Includes the snapshot tests, which run against the runner's own git.
       - run: npm run check
+      - run: npm run check:size
       - name: Action bundle is up to date
         run: |
           npm run build:action

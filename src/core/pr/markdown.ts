@@ -1,7 +1,7 @@
+import { hasReadableImports, isCode } from '../files.ts';
 import { plural } from '../text.ts';
 import type { PrReport, PrSignal, PullRequest } from '../types.ts';
 import { inlineCode, plainText } from './escape.ts';
-import { filesWithoutImpact } from './impact.ts';
 
 /** First line of every report. The Action uses it to find the comment to update. */
 export const REPORT_MARKER = '<!-- repocity-report -->';
@@ -26,7 +26,7 @@ function resultLine({ filesTruncated }: PullRequest, report: PrReport): string {
 
 function impactSummary({ filesTruncated }: PullRequest, { changed, impacted, impactKnown }: PrReport): string {
   if (!impactKnown) return 'Impact on other files is unknown: no dependency map was available.';
-  const unchecked = filesWithoutImpact(changed).length;
+  const unchecked = changed.filter(({ path }) => isCode(path) && !hasReadableImports(path)).length;
   const them = filesTruncated ? 'the listed ones' : 'them';
   const found =
     impacted.length > 0 ? `${plural(impacted.length, 'other file depends', 'other files depend')} on ${them}, directly or indirectly.`
@@ -67,23 +67,30 @@ function impactedSection(impacted: PrReport['impacted'], budget: number): string
   return details(`Impacted files (${impacted.length.toLocaleString('en-US')})`, lines);
 }
 
-interface RenderOptions {
-  /** Plain sentences about how the report was made, such as incomplete coverage. */
-  notes?: readonly string[];
+function cityLine(url: string): string {
+  // Inside <>, only these characters could end the link early.
+  return `[See this change in the city](<${url.replace(/[<>\\\s]/g, encodeURIComponent)}>)`;
 }
 
-/** Comment body. All PR-supplied text is escaped. */
-export function renderReportMarkdown(pr: PullRequest, report: PrReport, options: RenderOptions = {}): string {
+/**
+ * Comment body. All PR-supplied text is escaped.
+ * `coverageNotes` are plain sentences about what the dependency map leaves out.
+ * `cityUrl` is the full address of this pull request on a RepoCity site.
+ */
+export function renderReportMarkdown(
+  pr: PullRequest, report: PrReport, coverageNotes: readonly string[] = [], cityUrl: string | null = null,
+): string {
   const ordered = [...report.signals].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
   const attention = ordered.filter(({ level }) => level !== 'ok');
   const passed = ordered.filter(({ level }) => level === 'ok');
-  const notes = [...(options.notes ?? [])];
+  const notes = [...coverageNotes];
   if (report.impactKnown) notes.push('Imports are read from JavaScript, TypeScript and Python files only, so importers in Vue, Svelte or other files are not listed.');
   if (report.impactKnown && report.changed.some(({ status, previousPath }) => status === 'renamed' && previousPath === undefined)) {
     notes.push('GitHub did not give the old path of every renamed file, so files that import those are not listed as impacted.');
   }
 
   const before = [REPORT_MARKER, resultLine(pr, report), changeLine(pr, report)];
+  if (cityUrl !== null) before.push(cityLine(cityUrl));
   if (attention.length > 0) before.push(attention.map(attentionItem).join('\n'));
   const after: string[] = [];
   if (passed.length > 0) {

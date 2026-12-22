@@ -21,7 +21,7 @@ export function parseJsonWithComments(text: string): unknown {
   const output: string[] = [];
   /** Position in `output` of a comma with nothing but whitespace after it. */
   let trailingComma = -1;
-  let position = text.startsWith('\ufeff') ? 1 : 0;
+  let position = 0;
   while (position < text.length) {
     const char = text.charAt(position);
     if (char === '/' && text[position + 1] === '/') {

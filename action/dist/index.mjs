@@ -116,7 +116,11 @@ var SUPPORT_DIRECTORIES = /* @__PURE__ */ new Set([
   "scripts",
   "website",
   ".github",
-  "templates"
+  "templates",
+  "__benchmarks__",
+  "playground",
+  "playgrounds",
+  "packages-private"
 ]);
 var MAX_PATH_LENGTH = 1024;
 var MAX_PATH_DEPTH = 64;
@@ -135,8 +139,8 @@ function hasDirectory(path, names) {
   return path.split("/").slice(0, -1).some((part) => names.has(part.toLowerCase()));
 }
 function languageOf(path) {
-  const extension2 = extensionOf(path);
-  return CODE_BY_EXTENSION.get(extension2) ?? OTHER_BY_EXTENSION.get(extension2) ?? "Other";
+  const extension = extensionOf(path);
+  return CODE_BY_EXTENSION.get(extension) ?? OTHER_BY_EXTENSION.get(extension) ?? "Other";
 }
 function isCode(path) {
   return CODE_BY_EXTENSION.has(extensionOf(path));
@@ -739,7 +743,7 @@ function parseJson(text2) {
 function parseJsonWithComments(text2) {
   const output = [];
   let trailingComma = -1;
-  let position = text2.startsWith("\uFEFF") ? 1 : 0;
+  let position = 0;
   while (position < text2.length) {
     const char = text2.charAt(position);
     if (char === "/" && text2[position + 1] === "/") {
@@ -784,10 +788,11 @@ var SOURCE_EXTENSIONS = [
 ];
 var ROOT_CONFIGS = ["tsconfig.json", "tsconfig.base.json", "jsconfig.json"];
 var BUILD_DIRECTORY = /^(?:dist|lib|build|esm|cjs|out)(?:\/(?:esm|cjs|types))?\//;
+var SAMPLE_DIRECTORY = /(?:^|\/)(?:examples?|demos?|fixtures|__fixtures__|templates)\//i;
 var MAX_ALIASES = 200;
 function isScriptConfig(path) {
   if (ROOT_CONFIGS.includes(path)) return true;
-  return baseName(path) === "package.json" && !isIncidental(path) && !isTest(path) && !isSupport(path);
+  return baseName(path) === "package.json" && !isIncidental(path) && !isTest(path) && !SAMPLE_DIRECTORY.test(path);
 }
 function joinPath(directory, relative) {
   const parts = directory === "" ? [] : directory.split("/");
@@ -875,16 +880,16 @@ function createScriptResolver(paths, sources) {
     for (const [compiled, replacements] of SOURCE_EXTENSIONS) {
       if (!path.endsWith(compiled)) continue;
       const stem = path.slice(0, -compiled.length);
-      const match = replacements.find((extension3) => paths.has(stem + extension3));
+      const match = replacements.find((extension2) => paths.has(stem + extension2));
       if (match) return stem + match;
     }
-    const extension2 = EXTENSIONS.find((candidate) => paths.has(path + candidate));
-    return extension2 ? path + extension2 : null;
+    const extension = EXTENSIONS.find((candidate) => paths.has(path + candidate));
+    return extension ? path + extension : null;
   };
   const resolveIndex = (directory) => {
     const stem = directory === "" ? "index" : `${directory}/index`;
-    const extension2 = EXTENSIONS.find((candidate) => paths.has(stem + candidate));
-    return extension2 ? stem + extension2 : null;
+    const extension = EXTENSIONS.find((candidate) => paths.has(stem + candidate));
+    return extension ? stem + extension : null;
   };
   const resolvePath = (path) => path === null ? null : (path === "" ? null : resolveFile(path)) ?? resolveIndex(path);
   const resolveRelative = (importer, specifier) => {
@@ -932,11 +937,23 @@ function createScriptResolver(paths, sources) {
   };
 }
 
+// src/core/types.ts
+var MAX_EXPORTS = 40;
+var MAX_EXPORT_LENGTH = 100;
+var RepoCityError = class extends Error {
+  code;
+  /** For rate-limited: when the limit resets. */
+  retryAt;
+  constructor(code, message, retryAt = null) {
+    super(message);
+    this.name = "RepoCityError";
+    this.code = code;
+    this.retryAt = retryAt;
+  }
+};
+
 // src/core/dependencies.ts
 var MAX_IMPORTS_PER_FILE = 1e3;
-var MAX_SPECIFIER_LENGTH = MAX_PATH_LENGTH;
-var MAX_EXPORTS_PER_FILE = 40;
-var MAX_EXPORT_LENGTH = 100;
 var MAX_LOOKUPS = 1e7;
 var MAX_EDGES = 1e5;
 function createReader({ paths, sources }) {
@@ -957,22 +974,22 @@ function createReader({ paths, sources }) {
         return { exports: exports2, targets: imports.slice(0, MAX_IMPORTS_PER_FILE).flatMap((statement) => resolvePython(path, statement)) };
       }
       const { specifiers, exports } = readScript(source);
-      const usable = specifiers.filter((specifier) => specifier.length <= MAX_SPECIFIER_LENGTH).slice(0, MAX_IMPORTS_PER_FILE);
+      const usable = specifiers.filter((specifier) => specifier.length <= MAX_PATH_LENGTH).slice(0, MAX_IMPORTS_PER_FILE);
       return { exports, targets: usable.flatMap((specifier) => resolveScript(path, specifier) ?? []) };
     }
   };
 }
 function capExports(names) {
   const usable = names.filter((name) => name.length <= MAX_EXPORT_LENGTH && name !== EXPORT_ALL);
-  return (names.includes(EXPORT_ALL) ? [EXPORT_ALL, ...usable] : usable).slice(0, MAX_EXPORTS_PER_FILE);
+  return (names.includes(EXPORT_ALL) ? [EXPORT_ALL, ...usable] : usable).slice(0, MAX_EXPORTS);
 }
 function extractDependencies(input2) {
   const reader = createReader(input2);
   const edges = [];
   const exports = /* @__PURE__ */ new Map();
-  const readable = [...input2.sources].filter(([path]) => isScript(path) || isPython(path)).sort(([a], [b]) => compareText(a, b));
+  const readable = [...input2.sources].filter(([path]) => hasReadableImports(path)).sort(([a], [b]) => compareText(a, b));
   for (const [index2, [path, source]] of readable.entries()) {
-    const module = reader.read(path, source.replace(/^\ufeff/, ""));
+    const module = reader.read(path, source);
     const targets = new Set(module.targets);
     targets.delete(path);
     if (reader.isExhausted() || edges.length + targets.size > MAX_EDGES) {
@@ -1010,10 +1027,7 @@ function selectSources(entries, changes, limit) {
   return [...configs, ...code].slice(0, limit);
 }
 function countLines(source) {
-  if (source === "") return 0;
-  let lines = source.endsWith("\n") ? 0 : 1;
-  for (let at = source.indexOf("\n"); at >= 0; at = source.indexOf("\n", at + 1)) lines += 1;
-  return lines;
+  return source.split("\n").length - (source === "" || source.endsWith("\n") ? 1 : 0);
 }
 function assembleCity(input2) {
   const entries = input2.entries.filter(({ path }) => isRepoPath(path));
@@ -1024,12 +1038,14 @@ function assembleCity(input2) {
   const { edges, exports, skipped } = extractDependencies({ paths: new Set(entries.map(({ path }) => path)), sources });
   const files = kept.map(({ path, size }) => {
     const source = skipped.has(path) ? void 0 : sources.get(path);
+    const addedOn = input2.firstDays?.get(path);
     return {
       path,
       size,
       language: languageOf(path),
       changes: input2.changes.get(path) ?? 0,
       lines: source === void 0 ? null : countLines(source),
+      ...addedOn === void 0 ? {} : { addedOn },
       exports: exports.get(path) ?? []
     };
   });
@@ -1081,19 +1097,6 @@ function isPullNumber(value) {
   return PULL_NUMBER.test(String(value));
 }
 
-// src/core/types.ts
-var RepoCityError = class extends Error {
-  code;
-  /** For rate-limited: when the limit resets. */
-  retryAt;
-  constructor(code, message, retryAt = null) {
-    super(message);
-    this.name = "RepoCityError";
-    this.code = code;
-    this.retryAt = retryAt;
-  }
-};
-
 // src/core/github/client.ts
 var API_ORIGIN = "https://api.github.com";
 var RAW_ORIGIN = "https://raw.githubusercontent.com";
@@ -1105,28 +1108,22 @@ function buildUrl(origin, segments, query = {}) {
   const search = Object.entries(query).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&");
   return `${origin}/${path}${search ? `?${search}` : ""}`;
 }
-async function readBody(response, maxBytes) {
-  if (!response.body) return new Uint8Array();
+async function readText(response, maxBytes) {
+  if (!response.body) return "";
   const reader = response.body.getReader();
-  const chunks = [];
+  const decoder = new TextDecoder();
+  let text2 = "";
   let length = 0;
   for (; ; ) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) return text2 + decoder.decode();
     length += value.byteLength;
     if (length > maxBytes) {
       await reader.cancel();
       return null;
     }
-    chunks.push(value);
+    text2 += decoder.decode(value, { stream: true });
   }
-  const body = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 function readCount(value) {
   return value !== null && /^\d{1,12}$/.test(value) ? Number(value) : null;
@@ -1145,8 +1142,7 @@ async function toError(response, hasToken) {
   }
   if (status === 409) return new RepoCityError("empty-repository", "This repository has no commits yet.");
   if (status === 403 || status === 429) {
-    const body = await readBody(response, MAX_ERROR_BYTES).catch(() => null);
-    const json = body ? parseJson(new TextDecoder().decode(body)) : null;
+    const json = parseJson(await readText(response, MAX_ERROR_BYTES).catch(() => null) ?? "");
     const message = isObject(json) && typeof json["message"] === "string" ? json["message"] : "";
     const isRateLimit = status === 429 || headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message);
     if (isRateLimit) {
@@ -1189,8 +1185,7 @@ function createClient({ token: rawToken, signal: signal2, fetch: fetchOption }) 
       return request2(buildUrl(API_ORIGIN, segments, query), headers, async (response) => {
         remaining = readCount(response.headers.get("x-ratelimit-remaining")) ?? remaining;
         if (!response.ok) throw await toError(response, token !== "");
-        const body = await readBody(response, MAX_JSON_BYTES);
-        const json = body ? parseJson(new TextDecoder().decode(body)) : void 0;
+        const json = parseJson(await readText(response, MAX_JSON_BYTES) ?? "");
         if (json === void 0) throw new RepoCityError("bad-response", "GitHub sent a response that could not be read.");
         return json;
       });
@@ -1200,8 +1195,8 @@ function createClient({ token: rawToken, signal: signal2, fetch: fetchOption }) 
       return request2(url, {}, async (response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw await toError(response, false);
-        const body = await readBody(response, maxBytes);
-        return body === null || body.includes(0) ? null : new TextDecoder().decode(body);
+        const text2 = await readText(response, maxBytes);
+        return text2?.includes("\0") ? null : text2;
       });
     }
   };
@@ -1255,8 +1250,7 @@ async function fetchRepository(client, { owner, name }) {
   return {
     ref,
     defaultBranch,
-    description: text(json["description"], 1e3),
-    stars: isCount(json["stargazers_count"]) ? json["stargazers_count"] : null
+    description: text(json["description"], 1e3)
   };
 }
 async function fetchCommits(client, { ref, defaultBranch }, limit) {
@@ -1283,28 +1277,32 @@ async function fetchTree(client, { owner, name }, sha) {
   if (unique.size === 0) throw new RepoCityError("empty-repository", "This repository has no files.");
   return { entries: [...unique.values()], truncated: json["truncated"] === true || json["tree"].length > MAX_TREE_ENTRIES };
 }
-async function sampleChanges(client, { owner, name }, commits, sampleSize, report2) {
-  const affordable = Math.min(sampleSize, client.remainingRequests() ?? sampleSize);
-  const sample = commits.filter(({ isMerge }) => !isMerge).slice(0, affordable);
-  const changes = /* @__PURE__ */ new Map();
-  let commitsSampled = 0;
+async function fetchEach(stage, items, report2, fetchOne) {
   let done = 0;
-  report2("history", 0, sample.length);
-  await runPool(sample, CONCURRENCY, async ({ sha }) => {
+  report2(stage, 0, items.length);
+  await runPool(items, CONCURRENCY, async (item) => {
     try {
-      const json = await client.getJson(["repos", owner, name, "commits", sha]);
-      if (isObject(json) && Array.isArray(json["files"])) {
-        const paths = new Set(json["files"].map((file) => isObject(file) ? file["filename"] : null));
-        for (const path of paths) if (typeof path === "string") changes.set(path, (changes.get(path) ?? 0) + 1);
-        commitsSampled += 1;
-      }
+      await fetchOne(item);
     } catch (error) {
       if (!(error instanceof RepoCityError) || error.code === "aborted") throw error;
       if (error.code === "rate-limited") return false;
     }
     done += 1;
-    report2("history", done, sample.length);
+    report2(stage, done, items.length);
     return true;
+  });
+}
+async function sampleChanges(client, { owner, name }, commits, sampleSize, report2) {
+  const affordable = Math.min(sampleSize, client.remainingRequests() ?? sampleSize);
+  const sample = commits.filter(({ isMerge }) => !isMerge).slice(0, affordable);
+  const changes = /* @__PURE__ */ new Map();
+  let commitsSampled = 0;
+  await fetchEach("history", sample, report2, async ({ sha }) => {
+    const json = await client.getJson(["repos", owner, name, "commits", sha]);
+    if (!isObject(json) || !Array.isArray(json["files"])) return;
+    const paths = new Set(json["files"].map((file) => isObject(file) ? file["filename"] : null));
+    for (const path of paths) if (typeof path === "string") changes.set(path, (changes.get(path) ?? 0) + 1);
+    commitsSampled += 1;
   });
   return { changes, commitsSampled };
 }
@@ -1312,19 +1310,9 @@ async function fetchSources(client, { owner, name }, sha, wanted, report2) {
   let budget = MAX_TOTAL_SOURCE_BYTES;
   const affordable = wanted.filter(({ size }) => (budget -= size) >= 0);
   const sources = /* @__PURE__ */ new Map();
-  let done = 0;
-  report2("sources", 0, affordable.length);
-  await runPool(affordable, CONCURRENCY, async ({ path }) => {
-    try {
-      const source = await client.getRawFile(owner, name, sha, path, MAX_SOURCE_BYTES);
-      if (source !== null) sources.set(path, source);
-    } catch (error) {
-      if (!(error instanceof RepoCityError) || error.code === "aborted") throw error;
-      if (error.code === "rate-limited") return false;
-    }
-    done += 1;
-    report2("sources", done, affordable.length);
-    return true;
+  await fetchEach("sources", affordable, report2, async ({ path }) => {
+    const source = await client.getRawFile(owner, name, sha, path, MAX_SOURCE_BYTES);
+    if (source !== null) sources.set(path, source);
   });
   return sources;
 }
@@ -1332,16 +1320,16 @@ async function loadRepository(ref, options = {}) {
   checkRef(ref);
   const client = createClient(options);
   const report2 = (stage, done, total) => options.onProgress?.({ stage, done, total });
-  const withHistory = options.history ?? true;
+  const fullSample = options.token?.trim() ? COMMIT_SAMPLE_WITH_TOKEN : COMMIT_SAMPLE;
+  const sampleSize = options.history === false ? 0 : fullSample;
   report2("repository", 0, 1);
   const repository = await fetchRepository(client, ref);
-  const { head, commits } = await fetchCommits(client, repository, withHistory ? 100 : 1);
+  const { head, commits } = await fetchCommits(client, repository, sampleSize === 0 ? 1 : 100);
   report2("repository", 1, 1);
   report2("tree", 0, 1);
   const { entries, truncated } = await fetchTree(client, repository.ref, head);
   report2("tree", 1, 1);
-  const sampleSize = options.token?.trim() ? COMMIT_SAMPLE_WITH_TOKEN : COMMIT_SAMPLE;
-  const { changes, commitsSampled } = withHistory ? await sampleChanges(client, repository.ref, commits, sampleSize, report2) : { changes: /* @__PURE__ */ new Map(), commitsSampled: 0 };
+  const { changes, commitsSampled } = await sampleChanges(client, repository.ref, commits, sampleSize, report2);
   const sources = await fetchSources(client, repository.ref, head, selectSources(entries, changes, MAX_SOURCE_FILES), report2);
   report2("graph", 0, 1);
   const city = assembleCity({
@@ -1350,7 +1338,6 @@ async function loadRepository(ref, options = {}) {
       description: repository.description,
       defaultBranch: repository.defaultBranch,
       commitSha: head,
-      stars: repository.stars,
       source: "live",
       fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
     },
@@ -1363,19 +1350,14 @@ async function loadRepository(ref, options = {}) {
   report2("graph", 1, 1);
   return city;
 }
-var PULL_STATUSES = /* @__PURE__ */ new Map([
-  ["added", "added"],
-  ["modified", "modified"],
-  ["removed", "removed"],
-  ["renamed", "renamed"]
-]);
+var PULL_STATUSES = ["added", "modified", "removed", "renamed"];
 function pullPath(value) {
   return value.length > MAX_PULL_PATH_LENGTH ? `${text(value, MAX_PULL_PATH_LENGTH) ?? ""}\u2026 (shortened)` : replaceLoneSurrogates(value);
 }
 function readPullFile(value) {
   if (!isObject(value) || typeof value["filename"] !== "string") throw badResponse("changed files");
   const { filename, previous_filename: previousPath, additions, deletions } = value;
-  const status = PULL_STATUSES.get(value["status"]) ?? "other";
+  const status = PULL_STATUSES.find((known) => known === value["status"]) ?? "other";
   return {
     path: pullPath(filename),
     status,
@@ -1399,9 +1381,6 @@ async function fetchPullFiles(client, { owner, name }, number, expected) {
   }
   return files;
 }
-function readAuthor(json) {
-  return (isObject(json["user"]) ? text(json["user"]["login"], 100) : null) ?? "ghost";
-}
 async function loadPullRequest(ref, number, options = {}) {
   checkRef(ref);
   if (!isPullNumber(number)) throw new RepoCityError("invalid-input", "That is not a valid pull request number.");
@@ -1416,9 +1395,9 @@ async function loadPullRequest(ref, number, options = {}) {
     number,
     title: text(json["title"], 500) ?? "",
     body: text(json["body"], 65536) ?? "",
-    author: readAuthor(json),
+    // GitHub shows pull requests from deleted accounts as "ghost".
+    author: (isObject(json["user"]) ? text(json["user"]["login"], 100) : null) ?? "ghost",
     draft: json["draft"] === true,
-    url: `https://github.com/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}/pull/${number}`,
     files,
     filesTruncated: expected > files.length
   };
@@ -1572,11 +1551,6 @@ function isMisleading(text2) {
 function directories(path) {
   return path.split("/").slice(0, -1);
 }
-function extension(path) {
-  const name = baseName(path);
-  const dot = name.lastIndexOf(".");
-  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
-}
 var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
   "ts",
   "tsx",
@@ -1623,7 +1597,7 @@ var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
 ]);
 var INLINE_TEST_EXTENSIONS = /* @__PURE__ */ new Set(["rs", "zig"]);
 function hasInlineTests(path) {
-  return INLINE_TEST_EXTENSIONS.has(extension(path));
+  return INLINE_TEST_EXTENSIONS.has(extensionOf(path));
 }
 var TEST_DIRECTORY = /^(tests?|__tests__|__mocks__|__fixtures__|specs?|e2e|testing|testdata|cypress|playwright|androidTest|.*[.-]tests?)$/i;
 var TEST_TARGET = /^[A-Z]\w*Tests$/;
@@ -1656,7 +1630,7 @@ var DOCS_EXTENSIONS = /* @__PURE__ */ new Set(["md", "mdx", "markdown", "rst", "
 var DOCS_NAME = /^(readme|license|licence|copying|notice|changelog|changes|authors|contributors|contributing)(\.txt)?$/i;
 function isDocs(path) {
   const [top] = directories(path);
-  return top === "docs" || top === "doc" || DOCS_EXTENSIONS.has(extension(path)) || DOCS_NAME.test(baseName(path));
+  return top === "docs" || top === "doc" || DOCS_EXTENSIONS.has(extensionOf(path)) || DOCS_NAME.test(baseName(path));
 }
 var SUPPORT_DIRECTORY = /^(examples?|samples?|demos?|benchmarks?|\..+)$/i;
 var SUPPORT_TOP_DIRECTORY = /^(scripts|tools)$/i;
@@ -1689,13 +1663,13 @@ var GENERATOR_INPUT_EXTENSIONS = /* @__PURE__ */ new Set([
 ]);
 function canProduceOutput(path, kind) {
   if (directories(path).some((dir) => dir.startsWith("."))) return false;
-  return kind === "source" || kind === "support" || kind === "other" && GENERATOR_INPUT_EXTENSIONS.has(extension(path));
+  return kind === "source" || kind === "support" || kind === "other" && GENERATOR_INPUT_EXTENSIONS.has(extensionOf(path));
 }
 function kindOf(path) {
   if (isLockfile(path) || isVendored(path) || isBuildOutput(path) || isSnapshot(path)) return "derived";
   if (isTestPath(path)) return "test";
   if (isDocs(path)) return "docs";
-  if (!SOURCE_EXTENSIONS2.has(extension(path))) return "other";
+  if (!SOURCE_EXTENSIONS2.has(extensionOf(path))) return "other";
   const parents = directories(path);
   const supporting = SUPPORT_NAME.test(baseName(path)) || SUPPORT_TOP_DIRECTORY.test(parents[0] ?? "") || parents.some((dir) => SUPPORT_DIRECTORY.test(dir));
   return supporting ? "support" : "source";
@@ -2144,11 +2118,6 @@ function plainText(text2) {
   return shorten(showInvisible(text2), MAX_TEXT_CHARS).replace(/@|#(?=\d)|:(?=\/\/)|\bwww(?=\.)/gi, (match) => `${match}\u200B`).replace(/[&<>"'`*_~[\]()!|\\{}$]/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-// src/core/pr/impact.ts
-function filesWithoutImpact(changed) {
-  return changed.filter(({ path }) => isCode(path) && !hasReadableImports(path));
-}
-
 // src/core/pr/markdown.ts
 var REPORT_MARKER = "<!-- repocity-report -->";
 var MAX_REPORT_CHARS = 6e4;
@@ -2166,7 +2135,7 @@ function resultLine({ filesTruncated }, report2) {
 }
 function impactSummary({ filesTruncated }, { changed, impacted, impactKnown }) {
   if (!impactKnown) return "Impact on other files is unknown: no dependency map was available.";
-  const unchecked = filesWithoutImpact(changed).length;
+  const unchecked = changed.filter(({ path }) => isCode(path) && !hasReadableImports(path)).length;
   const them = filesTruncated ? "the listed ones" : "them";
   const found = impacted.length > 0 ? `${plural(impacted.length, "other file depends", "other files depend")} on ${them}, directly or indirectly.` : unchecked === changed.length && unchecked > 0 ? "" : `No other JavaScript, TypeScript or Python file was found that imports ${them}.`;
   const gap = unchecked > 0 ? `Impact is unknown for ${plural(unchecked, "changed file")} in languages whose imports RepoCity cannot read.` : "";
@@ -2202,16 +2171,20 @@ function impactedSection(impacted, budget) {
   if (hidden > 0) lines.push(`- and ${hidden.toLocaleString("en-US")} more`);
   return details(`Impacted files (${impacted.length.toLocaleString("en-US")})`, lines);
 }
-function renderReportMarkdown(pr, report2, options = {}) {
+function cityLine(url) {
+  return `[See this change in the city](<${url.replace(/[<>\\\s]/g, encodeURIComponent)}>)`;
+}
+function renderReportMarkdown(pr, report2, coverageNotes = [], cityUrl = null) {
   const ordered = [...report2.signals].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
   const attention = ordered.filter(({ level }) => level !== "ok");
   const passed = ordered.filter(({ level }) => level === "ok");
-  const notes = [...options.notes ?? []];
+  const notes = [...coverageNotes];
   if (report2.impactKnown) notes.push("Imports are read from JavaScript, TypeScript and Python files only, so importers in Vue, Svelte or other files are not listed.");
   if (report2.impactKnown && report2.changed.some(({ status, previousPath }) => status === "renamed" && previousPath === void 0)) {
     notes.push("GitHub did not give the old path of every renamed file, so files that import those are not listed as impacted.");
   }
   const before = [REPORT_MARKER, resultLine(pr, report2), changeLine(pr, report2)];
+  if (cityUrl !== null) before.push(cityLine(cityUrl));
   if (attention.length > 0) before.push(attention.map(attentionItem).join("\n"));
   const after = [];
   if (passed.length > 0) {
@@ -2222,6 +2195,14 @@ function renderReportMarkdown(pr, report2, options = {}) {
   const fixedLength = [...before, ...after].join("\n\n").length;
   const impacted = report2.impacted.length > 0 ? [impactedSection(report2.impacted, MAX_REPORT_CHARS - fixedLength - 200)] : [];
   return [...before, ...impacted, ...after].join("\n\n") + "\n";
+}
+
+// action/cityUrl.ts
+var MAX_SITE_LENGTH = 200;
+var SITE = /^https:\/\/[a-z0-9.-]+(:\d{1,5})?(\/[\w.~%/-]*)?$/i;
+function cityPullUrl(site, { owner, name }, number) {
+  if (site.length > MAX_SITE_LENGTH || !SITE.test(site) || !URL.canParse(site)) return null;
+  return `${new URL(site).href}#/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${number}`;
 }
 
 // action/comment.ts
@@ -2327,6 +2308,7 @@ function readConfig(env) {
     token,
     comment: oneOf(env, "comment", ["true", "false"], "true") === "true",
     failOnWarn: oneOf(env, "fail-on", ["none", "warn"], "none") === "warn",
+    citySite: input(env, "city-url"),
     repository: { owner: repository[1], name: repository[2] },
     eventPath: env.GITHUB_EVENT_PATH
   };
@@ -2415,7 +2397,12 @@ async function report(runner, { env, fetch }) {
   const pull = await loadPullRequest(repository, event.number, { token, fetch });
   const { graph, notes } = await loadImpact(config, event, fetch);
   const result = analyzePullRequest(pull, graph);
-  const markdown = renderReportMarkdown(pull, result, { notes });
+  const linkToCity = config.citySite !== "" && !event.isPrivate;
+  const cityUrl = linkToCity ? cityPullUrl(config.citySite, repository, event.number) : null;
+  if (linkToCity && cityUrl === null) {
+    runner.warning('Input "city-url" must be a plain https address without credentials, query or fragment. The report has no link to the city.');
+  }
+  const markdown = renderReportMarkdown(pull, result, notes, cityUrl);
   const warnings = result.signals.filter(({ level }) => level === "warn").length;
   await runner.writeSummary(markdown);
   await runner.setOutput("warnings", String(warnings));

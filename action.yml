@@ -1,24 +1,27 @@
 name: RepoCity pull request report
-description: Comments on what a pull request touches, which files depend on it, and what may need a closer look. Never checks out or runs pull request code.
+description: 'Comments on what a pull request touches, which files depend on it, and what may need a closer look. Never checks out or runs pull request code.'
 author: RepoCity contributors
 branding:
   icon: map
   color: blue
 inputs:
   github-token:
-    description: Token used to read the pull request and write the comment. Needs contents read and pull-requests write. Keep the default, or use a personal token. With a custom GitHub App token, RepoCity cannot recognise its earlier comment and adds a new one on each run.
+    description: 'Token used to read the pull request and write the comment. Needs contents read and pull-requests write. Keep the default, or use a personal token. With a custom GitHub App token, RepoCity cannot recognise its earlier comment and adds a new one on each run.'
     default: ${{ github.token }}
   comment:
-    description: Set to "false" to write only the job summary.
+    description: 'Set to "false" to write only the job summary.'
     default: 'true'
   fail-on:
-    description: Set to "warn" to fail the job when the report contains a warning. "none" never fails because of findings. Drafts are not judged on description, tests, scope or size, so add ready_for_review to the workflow event types. An incomplete file list always counts as a warning. This is a reminder, not a security gate: an author can satisfy most checks without solving the problem.
+    description: 'Set to "warn" to fail the job when the report contains a warning. "none" never fails because of findings. Drafts are not judged on description, tests, scope or size, so add ready_for_review to the workflow event types. An incomplete file list always counts as a warning. This is a reminder, not a security gate: an author can satisfy most checks without solving the problem.'
     default: none
+  city-url:
+    description: 'Address of a RepoCity site, such as https://example.github.io/repocity/. When set, the report links to this pull request there. Must be https, without credentials, query or fragment. Ignored for private repositories.'
+    default: ''
 outputs:
   warnings:
-    description: Number of warnings in the report.
+    description: 'Number of warnings in the report.'
   report:
-    description: The report as Markdown. It quotes text from the pull request, so pass it to scripts through an environment variable.
+    description: 'The report as Markdown. It quotes text from the pull request, so pass it to scripts through an environment variable.'
 runs:
   using: node24
   main: action/dist/index.mjs

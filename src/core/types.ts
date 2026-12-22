@@ -10,11 +10,14 @@ export interface RepoMeta extends RepoRef {
   defaultBranch: string;
   /** The commit this city was built from. All source links pin to it. */
   commitSha: string;
-  stars: number | null;
   source: 'live' | 'snapshot';
   /** ISO 8601. */
   fetchedAt: string;
 }
+
+/** How many exported names are kept per file, and how long each may be. */
+export const MAX_EXPORTS = 40;
+export const MAX_EXPORT_LENGTH = 100;
 
 export interface FileNode {
   /** Repo-relative POSIX path. */
@@ -29,7 +32,7 @@ export interface FileNode {
   lines: number | null;
   /** Day (YYYY-MM-DD) this path, or the one git says it was renamed from, first appeared. Bundled cities only: the API can't supply it cheaply. */
   addedOn?: string;
-  /** Top-level exported names, at most 40. Empty when not analysed. */
+  /** Top-level exported names, at most MAX_EXPORTS. Empty when not analysed. */
   exports: string[];
 }
 
@@ -100,7 +103,7 @@ export interface PullFile {
 }
 export interface PullRequest {
   number: number; title: string; body: string; author: string; draft: boolean;
-  url: string; files: PullFile[];
+  files: PullFile[];
   /** True when GitHub reported more files than were fetched. */
   filesTruncated: boolean;
 }

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { loadPullRequest } from '../src/core/github/load.ts';
 import { analyzePullRequest } from '../src/core/pr/analyze.ts';
 import { renderReportMarkdown } from '../src/core/pr/markdown.ts';
+import { cityPullUrl } from './cityUrl.ts';
 import { GitHubRequestError, upsertComment, type CommentTarget } from './comment.ts';
 import { parseEvent, readConfig, readToken, type Environment } from './config.ts';
 import { loadImpact } from './impact.ts';
@@ -39,7 +40,13 @@ async function report(runner: Runner, { env, fetch }: Host): Promise<number> {
   const pull = await loadPullRequest(repository, event.number, { token, fetch });
   const { graph, notes } = await loadImpact(config, event, fetch);
   const result = analyzePullRequest(pull, graph);
-  const markdown = renderReportMarkdown(pull, result, { notes });
+  // The site cannot open private repositories.
+  const linkToCity = config.citySite !== '' && !event.isPrivate;
+  const cityUrl = linkToCity ? cityPullUrl(config.citySite, repository, event.number) : null;
+  if (linkToCity && cityUrl === null) {
+    runner.warning('Input "city-url" must be a plain https address without credentials, query or fragment. The report has no link to the city.');
+  }
+  const markdown = renderReportMarkdown(pull, result, notes, cityUrl);
   const warnings = result.signals.filter(({ level }) => level === 'warn').length;
 
   await runner.writeSummary(markdown);

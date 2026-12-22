@@ -1,10 +1,10 @@
-import { isPython, isScript, MAX_PATH_LENGTH } from './files.ts';
+import { hasReadableImports, isPython, MAX_PATH_LENGTH } from './files.ts';
 import { EXPORT_ALL, readScript } from './lang/javascript.ts';
 import { readPython } from './lang/python.ts';
 import { createPythonResolver } from './lang/resolvePython.ts';
 import { createScriptResolver, type FileLookup } from './lang/resolveScript.ts';
 import { compareText } from './text.ts';
-import type { DependencyEdge } from './types.ts';
+import { MAX_EXPORT_LENGTH, MAX_EXPORTS, type DependencyEdge } from './types.ts';
 
 export interface DependencyInput {
   /** Every file in the repository, so that imports resolve the way the language would. */
@@ -21,9 +21,6 @@ export interface DependencyResult {
 }
 
 const MAX_IMPORTS_PER_FILE = 1000;
-const MAX_SPECIFIER_LENGTH = MAX_PATH_LENGTH;
-const MAX_EXPORTS_PER_FILE = 40;
-const MAX_EXPORT_LENGTH = 100;
 /** About a second of work. Ordinary repositories need under a million lookups. */
 const MAX_LOOKUPS = 10_000_000;
 const MAX_EDGES = 100_000;
@@ -51,7 +48,7 @@ function createReader({ paths, sources }: DependencyInput): FileReader {
         return { exports, targets: imports.slice(0, MAX_IMPORTS_PER_FILE).flatMap((statement) => resolvePython(path, statement)) };
       }
       const { specifiers, exports } = readScript(source);
-      const usable = specifiers.filter((specifier) => specifier.length <= MAX_SPECIFIER_LENGTH).slice(0, MAX_IMPORTS_PER_FILE);
+      const usable = specifiers.filter((specifier) => specifier.length <= MAX_PATH_LENGTH).slice(0, MAX_IMPORTS_PER_FILE);
       return { exports, targets: usable.flatMap((specifier) => resolveScript(path, specifier) ?? []) };
     },
   };
@@ -60,7 +57,7 @@ function createReader({ paths, sources }: DependencyInput): FileReader {
 /** `*` comes first so that the cap on names cannot hide it. */
 function capExports(names: readonly string[]): string[] {
   const usable = names.filter((name) => name.length <= MAX_EXPORT_LENGTH && name !== EXPORT_ALL);
-  return (names.includes(EXPORT_ALL) ? [EXPORT_ALL, ...usable] : usable).slice(0, MAX_EXPORTS_PER_FILE);
+  return (names.includes(EXPORT_ALL) ? [EXPORT_ALL, ...usable] : usable).slice(0, MAX_EXPORTS);
 }
 
 /** Static import and export extraction. Reads text; never runs it. */
@@ -68,10 +65,10 @@ export function extractDependencies(input: DependencyInput): DependencyResult {
   const reader = createReader(input);
   const edges: DependencyEdge[] = [];
   const exports = new Map<string, string[]>();
-  const readable = [...input.sources].filter(([path]) => isScript(path) || isPython(path)).sort(([a], [b]) => compareText(a, b));
+  const readable = [...input.sources].filter(([path]) => hasReadableImports(path)).sort(([a], [b]) => compareText(a, b));
 
   for (const [index, [path, source]] of readable.entries()) {
-    const module = reader.read(path, source.replace(/^\ufeff/, ''));
+    const module = reader.read(path, source);
     const targets = new Set(module.targets);
     targets.delete(path);
     if (reader.isExhausted() || edges.length + targets.size > MAX_EDGES) {

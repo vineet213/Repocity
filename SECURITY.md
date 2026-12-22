@@ -24,6 +24,10 @@ The Action reads a pull request through the GitHub API, builds a dependency map 
 - Its own account is `github-actions[bot]`, or the owner of a personal token. A custom GitHub App token has another author that the Action cannot look up, so it adds a new comment on each run instead of editing one it is unsure about. Use the default token, or set `comment: false` and publish the `report` output yourself.
 - The token is masked in logs and sent only to `https://api.github.com`.
 
+### `city-url`
+
+This optional input adds one link to the report. Only a plain https address is accepted; anything else leaves the link out with a workflow warning. The rest of the link comes from the repository name and pull request number, never from pull request text. The Action does not contact the address. Set it in the workflow file or a repository variable, not from pull request data.
+
 ### `pull_request_target`
 
 Pull requests from forks get a read-only token under `pull_request`. The report then goes to the job summary instead of a comment.

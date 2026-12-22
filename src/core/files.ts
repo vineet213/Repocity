@@ -34,7 +34,7 @@ const TEST_DIRECTORIES = new Set(['test', 'tests', '__tests__', 'spec', 'specs',
 const TEST_NAME = /[.-](?:test|spec)\.[a-z]+$|^test_.*\.py$|_test\.(?:py|go|rb|exs|dart)$|(?:Test|Tests|Spec)\.(?:java|kt|cs|swift|scala)$|^conftest\.py$/;
 const SUPPORT_DIRECTORIES = new Set([
   'example', 'examples', 'docs', 'doc', 'demo', 'demos', 'benchmark', 'benchmarks', 'bench', 'fixtures', '__fixtures__',
-  'scripts', 'website', '.github', 'templates',
+  'scripts', 'website', '.github', 'templates', '__benchmarks__', 'playground', 'playgrounds', 'packages-private',
 ]);
 
 export const MAX_PATH_LENGTH = 1024;
@@ -48,7 +48,8 @@ export function directoryOf(path: string): string {
   return path.slice(0, Math.max(0, path.lastIndexOf('/')));
 }
 
-function extensionOf(path: string): string {
+/** Lower case, without the dot. Empty when there is none. */
+export function extensionOf(path: string): string {
   const name = baseName(path);
   const dot = name.lastIndexOf('.');
   return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();

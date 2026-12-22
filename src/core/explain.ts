@@ -2,10 +2,9 @@ import { hasReadableImports, isTest } from './files.ts';
 import type { DependencyGraph } from './graph.ts';
 import { EXPORT_ALL } from './lang/javascript.ts';
 import { formatBytes, joinList, plural } from './text.ts';
-import type { CitySnapshot, Fact, FileExplanation, FileNode } from './types.ts';
+import { MAX_EXPORTS, type CitySnapshot, type Fact, type FileExplanation, type FileNode } from './types.ts';
 
 const NAMED_EXPORTS = 3;
-const MAX_LISTED_EXPORTS = 40;
 
 function describeExports(names: readonly string[], isCapped: boolean): string {
   const readable = names.map((name) => (name === 'default' ? 'a default export' : name));
@@ -29,7 +28,7 @@ function summarise(file: FileNode, importers: number, imports: number): string {
   const clauses: string[] = [];
   // The list is capped when the city is built, so a full one is a minimum rather than a total.
   if (names.length === 1 && names[0] === 'default') clauses.push('has a default export');
-  else if (names.length > 0) clauses.push(`exports ${describeExports(names, file.exports.length >= MAX_LISTED_EXPORTS)}`);
+  else if (names.length > 0) clauses.push(`exports ${describeExports(names, file.exports.length >= MAX_EXPORTS)}`);
   if (names.length < file.exports.length) clauses.push('re-exports other modules with export *');
   if (importers > 0) clauses.push(`is imported by ${plural(importers, 'file')}`);
   else if (imports > 0) clauses.push(`imports ${plural(imports, 'file')} from this repository`);

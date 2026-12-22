@@ -7,7 +7,7 @@ export function file(path: string, additions = 20, deletions = 5, status: PullFi
 export function pull(overrides: Partial<PullRequest> = {}): PullRequest {
   return {
     number: 7, title: 'Retry failed uploads', body: 'Uploads fail on flaky networks, so retry them three times.',
-    author: 'octocat', draft: false, url: 'https://github.com/acme/app/pull/7', files: [file('src/upload.ts')],
+    author: 'octocat', draft: false, files: [file('src/upload.ts')],
     filesTruncated: false, ...overrides,
   };
 }

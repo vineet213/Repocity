@@ -55,7 +55,8 @@ function overview({ meta, files, coverage }: CitySnapshot): TourStop {
 function entryPoints(product: readonly FileNode[], graph: DependencyGraph): TourStop | null {
   const candidates = product
     .filter(({ path }) => ENTRY_NAME.test(baseName(path)))
-    .map(({ path }) => ({ path, depth: path.split('/').length, loads: walk([path], graph.importsOf).length }))
+    // src/ is a convention, not a level: packages/a/src/index.ts is as central as packages/a/index.js.
+    .map(({ path }) => ({ path, depth: path.split('/').filter((part) => part !== 'src').length, loads: walk([path], graph.importsOf).length }))
     .filter(({ loads }) => loads > 0)
     .sort((a, b) => a.depth - b.depth || b.loads - a.loads || compareText(a.path, b.path))
     .slice(0, FOCUS_COUNT);

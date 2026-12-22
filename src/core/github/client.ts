@@ -28,29 +28,23 @@ function buildUrl(origin: string, segments: readonly (string | number)[], query:
   return `${origin}/${path}${search ? `?${search}` : ''}`;
 }
 
-/** Null when the body is larger than the limit, whatever Content-Length claims. */
-async function readBody(response: Response, maxBytes: number): Promise<Uint8Array | null> {
-  if (!response.body) return new Uint8Array();
+/** Null when the body is larger than the limit, whatever Content-Length claims. Decoding drops a byte order mark. */
+async function readText(response: Response, maxBytes: number): Promise<string | null> {
+  if (!response.body) return '';
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = '';
   let length = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) return text + decoder.decode();
     length += value.byteLength;
     if (length > maxBytes) {
       await reader.cancel();
       return null;
     }
-    chunks.push(value);
+    text += decoder.decode(value, { stream: true });
   }
-  const body = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 
 function readCount(value: string | null): number | null {
@@ -72,8 +66,7 @@ async function toError(response: Response, hasToken: boolean): Promise<RepoCityE
   }
   if (status === 409) return new RepoCityError('empty-repository', 'This repository has no commits yet.');
   if (status === 403 || status === 429) {
-    const body = await readBody(response, MAX_ERROR_BYTES).catch(() => null);
-    const json = body ? parseJson(new TextDecoder().decode(body)) : null;
+    const json = parseJson(await readText(response, MAX_ERROR_BYTES).catch(() => null) ?? '');
     const message = isObject(json) && typeof json['message'] === 'string' ? json['message'] : '';
     const isRateLimit =
       status === 429 || headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(message);
@@ -127,8 +120,7 @@ export function createClient({ token: rawToken, signal, fetch: fetchOption }: Cl
       return request(buildUrl(API_ORIGIN, segments, query), headers, async (response) => {
         remaining = readCount(response.headers.get('x-ratelimit-remaining')) ?? remaining;
         if (!response.ok) throw await toError(response, token !== '');
-        const body = await readBody(response, MAX_JSON_BYTES);
-        const json = body ? parseJson(new TextDecoder().decode(body)) : undefined;
+        const json = parseJson(await readText(response, MAX_JSON_BYTES) ?? '');
         if (json === undefined) throw new RepoCityError('bad-response', 'GitHub sent a response that could not be read.');
         return json;
       });
@@ -139,8 +131,8 @@ export function createClient({ token: rawToken, signal, fetch: fetchOption }: Cl
       return request(url, {}, async (response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw await toError(response, false);
-        const body = await readBody(response, maxBytes);
-        return body === null || body.includes(0) ? null : new TextDecoder().decode(body);
+        const text = await readText(response, maxBytes);
+        return text?.includes('\0') ? null : text;
       });
     },
   };

@@ -138,10 +138,20 @@ describe('report', () => {
 
   it('discloses truncated file lists, renames and caller notes', () => {
     const pr = pull({ filesTruncated: true, files: [file('src/a.ts', 1, 1, 'renamed')] });
-    const markdown = renderReportMarkdown(pr, analyzePullRequest(pr, createGraph([])), { notes: ['The map read 5 of 9 source files.'] });
+    const markdown = renderReportMarkdown(pr, analyzePullRequest(pr, createGraph([])), ['The map read 5 of 9 source files.']);
     expect(markdown).toContain('changes at least 1 file.');
     expect(markdown).toContain('old path of every renamed file');
     expect(markdown).toContain('The map read 5 of 9 source files.');
+  });
+
+  it('links to the city on one line, and only when given an address', () => {
+    const pr = pull();
+    const report = analyzePullRequest(pr, null);
+    expect(renderReportMarkdown(pr, report)).not.toContain('See this change');
+    expect(renderReportMarkdown(pr, report, [], 'https://city.example/#/acme/app/pull/7').split('\n'))
+      .toContain('[See this change in the city](<https://city.example/#/acme/app/pull/7>)');
+    expect(renderReportMarkdown(pr, report, [], 'https://city.example/>) @octocat\n# x'))
+      .toContain('(<https://city.example/%3E)%20@octocat%0A#%20x>)');
   });
 
   it('counts impacted files it does not list', () => {
@@ -162,7 +172,7 @@ describe('report', () => {
       impacted: Array.from({ length: 5000 }, (_, i) => ({ path: `${i}${worst}`, distance: 1 })),
       impactKnown: true,
     };
-    const markdown = renderReportMarkdown(pull({ title: worst }), report, { notes: evidence });
+    const markdown = renderReportMarkdown(pull({ title: worst }), report, evidence, `https://city.example/${'<'.repeat(500)}`);
     expect(markdown.length).toBeLessThanOrEqual(MAX_REPORT_CHARS);
     expect(markdown).toMatch(/- and 4,\d{3} more\n\n<\/details>/);
   });

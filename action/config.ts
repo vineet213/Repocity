@@ -6,6 +6,8 @@ export interface Config {
   token: string;
   comment: boolean;
   failOnWarn: boolean;
+  /** As typed; empty when not set. */
+  citySite: string;
   repository: RepoRef;
   eventPath: string;
 }
@@ -50,6 +52,7 @@ export function readConfig(env: Environment): Config {
     token,
     comment: oneOf(env, 'comment', ['true', 'false'], 'true') === 'true',
     failOnWarn: oneOf(env, 'fail-on', ['none', 'warn'], 'none') === 'warn',
+    citySite: input(env, 'city-url'),
     repository: { owner: repository[1], name: repository[2] },
     eventPath: env.GITHUB_EVENT_PATH,
   };

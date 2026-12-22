@@ -61,12 +61,6 @@ describe('JavaScript and TypeScript imports', () => {
     expect(edgesOf({ 'a.ts': '', 'main.tsx': `${line}\nimport "./a"` })).toEqual(['main.tsx > a.ts']);
   });
 
-  it('reads the first import after a byte order mark', () => {
-    expect(edgesOf({ 'a.ts': '', 'main.ts': '\ufeffimport "./a"' })).toEqual(['main.ts > a.ts']);
-    expect(edgesOf({ 'a.py': '', 'main.py': '\ufeffimport a' })).toEqual(['main.py > a.py']);
-    expect(exportsOf('x.py', '\ufeffname = 1')).toEqual(['name']);
-  });
-
   it('finds imports inside template substitutions', () => {
     expect(edgesOf({ 'a.js': '', 'main.js': 'const x = `${require("./a")}`' })).toEqual(['main.js > a.js']);
   });
@@ -149,10 +143,12 @@ describe('JavaScript and TypeScript exports', () => {
     expect(exportsOf('x.ts', source)).toEqual(names);
   });
 
-  it('marks a file that re-exports everything from another, even past the cap on names', () => {
+  it('marks a file that re-exports everything from another, even past the cap of 40 names', () => {
     const many = Array.from({ length: 60 }, (_, index) => `export const v${index} = 1`).join('\n');
     expect(exportsOf('x.ts', 'export const a = 1\nexport * from "./b"')).toEqual(['*', 'a']);
-    expect(exportsOf('x.ts', `${many}\nexport * from "./b"`)).toContain('*');
+    const capped = exportsOf('x.ts', `${many}\nexport * from "./b"`);
+    expect(capped).toHaveLength(40);
+    expect(capped).toContain('*');
     expect(exportsOf('x.ts', 'export * as b from "./b"')).toEqual(['b']);
   });
 
@@ -161,10 +157,6 @@ describe('JavaScript and TypeScript exports', () => {
     expect(exportsOf('x.js', 'exports = module.exports = createApp;\nother.exports.no = 1')).toEqual(['createApp']);
     expect(exportsOf('x.js', 'module.exports = { a, b: call(no, no2, no3), c() { return { no } } }')).toEqual(['a', 'b', 'c']);
     expect(exportsOf('x.js', "module.exports = require('./lib')")).toEqual([]);
-  });
-
-  it('keeps at most 40 names', () => {
-    expect(exportsOf('x.ts', Array.from({ length: 60 }, (_, index) => `export const v${index} = 1`).join('\n'))).toHaveLength(40);
   });
 });
 

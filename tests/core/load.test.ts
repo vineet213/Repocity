@@ -25,7 +25,7 @@ const SOURCES: Record<string, string> = {
   'docs/caf%C3%A9%20%231%3F.ts': 'import "../src/a"',
 };
 
-const REPOSITORY = { name: 'app', owner: { login: 'acme' }, default_branch: 'main', description: 'An app', stargazers_count: 5, private: false };
+const REPOSITORY = { name: 'app', owner: { login: 'acme' }, default_branch: 'main', description: 'An app', private: false };
 const DEFAULT_ROUTES: Routes = {
   [REPO]: REPOSITORY,
   [`${REPO}/commits`]: [
@@ -75,7 +75,7 @@ describe('loadRepository', () => {
     const { calls, result } = load({}, { onProgress: (update) => progress.push(update) });
     const city = await result;
 
-    expect(city.meta).toMatchObject({ ...REF, commitSha: SHA, stars: 5, description: 'An app', defaultBranch: 'main', source: 'live' });
+    expect(city.meta).toMatchObject({ ...REF, commitSha: SHA, description: 'An app', defaultBranch: 'main', source: 'live' });
     expect(city.files.map(({ path }) => path)).toEqual(['README.md', 'docs/café #1?.ts', 'empty.py', 'src/a.ts', 'src/main.ts']);
     expect(city.edges).toEqual([{ from: 'docs/café #1?.ts', to: 'src/a.ts' }, { from: 'src/main.ts', to: 'src/a.ts' }]);
     expect(city.files.find(({ path }) => path === 'src/a.ts')).toMatchObject({ changes: 15, lines: 1, exports: ['a'], language: 'TypeScript' });
@@ -177,6 +177,11 @@ describe('loadRepository', () => {
     // Only the empty file is known without a request.
     expect(city.coverage).toMatchObject({ sourceFiles: 4, sourceFilesAnalysed: 1 });
     expect(city.files.find(({ path }) => path === 'src/a.ts')?.lines).toBeNull();
+  });
+
+  it('reads the first import of a file that starts with a byte order mark', async () => {
+    const city = await load({ [`/acme/app/${SHA}/src/main.ts`]: () => new Response('\ufeffimport "./a"') }).result;
+    expect(city.edges).toContainEqual({ from: 'src/main.ts', to: 'src/a.ts' });
   });
 
   it('skips oversized and binary sources, whatever the tree says about size', async () => {
@@ -300,17 +305,17 @@ describe('loadRepository', () => {
 
 describe('loadPullRequest', () => {
   const PULL = `${REPO}/pulls/7`;
-  const pull = { number: 7, title: 'Fix <b>it</b>', body: null, user: { login: 'sam' }, draft: true, changed_files: 2, html_url: 'https://evil.test/' };
+  const pull = { number: 7, title: 'Fix <b>it</b>', body: null, user: { login: 'sam' }, draft: true, changed_files: 2 };
   const file = (filename: string, fields: object = {}) => ({ filename, status: 'modified', additions: 1, deletions: 2, ...fields });
   const loadPull = (overrides: Routes) => {
     const { calls, fetch } = mockGitHub(overrides);
     return { calls, result: loadPullRequest(REF, 7, { fetch }) };
   };
 
-  it('returns the pull request with a URL built here, not taken from the response', async () => {
+  it('returns the pull request and its files', async () => {
     const { result } = loadPull({ [PULL]: pull, [`${PULL}/files`]: [file('a.ts', { status: 'copied' }), file('b.ts', { status: 'added' })] });
     expect(await result).toEqual({
-      number: 7, title: 'Fix <b>it</b>', body: '', author: 'sam', draft: true, url: 'https://github.com/acme/app/pull/7', filesTruncated: false,
+      number: 7, title: 'Fix <b>it</b>', body: '', author: 'sam', draft: true, filesTruncated: false,
       files: [{ path: 'a.ts', status: 'other', additions: 1, deletions: 2 }, { path: 'b.ts', status: 'added', additions: 1, deletions: 2 }],
     });
   });

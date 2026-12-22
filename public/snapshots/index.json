@@ -19,5 +19,19 @@
     "name": "flask",
     "description": "A simple framework for building complex web applications.",
     "files": 236
+  },
+  {
+    "file": "vuejs-core.json",
+    "owner": "vuejs",
+    "name": "core",
+    "description": null,
+    "files": 705
+  },
+  {
+    "file": "textualize-rich.json",
+    "owner": "Textualize",
+    "name": "rich",
+    "description": "Render rich text, tables, progress bars, syntax highlighting, markdown and more to the terminal",
+    "files": 553
   }
 ]

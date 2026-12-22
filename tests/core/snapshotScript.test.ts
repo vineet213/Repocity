@@ -71,7 +71,7 @@ describe('snapshot script', { timeout: 30_000 }, () => {
     repo.commit({ 'a.ts': 'export const a = 2\n' });
     const city = await snapshot(repo);
     expect(city.meta).toMatchObject({
-      owner: 'acme', name: 'app', description: 'An app', defaultBranch: 'trunk', stars: null, source: 'snapshot', commitSha: repo.git('rev-parse', 'HEAD').trim(),
+      owner: 'acme', name: 'app', description: 'An app', defaultBranch: 'trunk', source: 'snapshot', commitSha: repo.git('rev-parse', 'HEAD').trim(),
     });
     expect(city.edges).toEqual([{ from: 'b.ts', to: 'a.ts' }]);
     expect(changesOf(city)).toEqual({ 'a.ts': 2, 'b.ts': 1, 'package.json': 1 });
@@ -184,6 +184,16 @@ describe('snapshot script', { timeout: 30_000 }, () => {
     const city = await snapshot(repo);
     expect(city.files.map(({ path }) => path)).toEqual(['a.ts']);
     expect(city.coverage.filesOmitted).toBe(2);
+  });
+
+  it('describes a monorepo by its only published package without a scope', async () => {
+    const files = {
+      'package.json': '{"private":true}', 'packages/a/package.json': '{"name":"@acme/a","description":"Part"}',
+      'packages/app/package.json': '{"name":"app","description":"The app"}', 'packages/dev/package.json': '{"name":"dev","private":true,"description":"Dev"}',
+    };
+    expect((await snapshot(createRepo(files))).meta.description).toBe('The app');
+    const ambiguous = { ...files, 'packages/b/package.json': '{"name":"b","description":"Another"}' };
+    expect((await snapshot(createRepo(ambiguous))).meta.description).toBeNull();
   });
 
   it('reads the description from pyproject.toml unless the file is oversized', async () => {

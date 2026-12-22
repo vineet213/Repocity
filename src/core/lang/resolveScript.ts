@@ -1,4 +1,4 @@
-import { baseName, directoryOf, isIncidental, isSupport, isTest } from '../files.ts';
+import { baseName, directoryOf, isIncidental, isTest } from '../files.ts';
 import { isObject, parseJson, parseJsonWithComments, type JsonObject } from '../json.ts';
 import { compareText } from '../text.ts';
 
@@ -17,6 +17,8 @@ const SOURCE_EXTENSIONS: readonly [compiled: string, sources: readonly string[]]
 /** First match wins. Only root configs are read: nested ones would need `extends` and `references`. */
 const ROOT_CONFIGS = ['tsconfig.json', 'tsconfig.base.json', 'jsconfig.json'];
 const BUILD_DIRECTORY = /^(?:dist|lib|build|esm|cjs|out)(?:\/(?:esm|cjs|types))?\//;
+/** Packages in here are samples: their names may repeat those of real packages. */
+const SAMPLE_DIRECTORY = /(?:^|\/)(?:examples?|demos?|fixtures|__fixtures__|templates)\//i;
 const MAX_ALIASES = 200;
 
 interface Alias { prefix: string; suffix: string; hasWildcard: boolean; targets: string[] }
@@ -25,7 +27,7 @@ interface WorkspacePackage { directory: string; manifest: JsonObject }
 
 export function isScriptConfig(path: string): boolean {
   if (ROOT_CONFIGS.includes(path)) return true;
-  return baseName(path) === 'package.json' && !isIncidental(path) && !isTest(path) && !isSupport(path);
+  return baseName(path) === 'package.json' && !isIncidental(path) && !isTest(path) && !SAMPLE_DIRECTORY.test(path);
 }
 
 /** Joins and normalises. Null when the result climbs out of the repository. */

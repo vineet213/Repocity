@@ -12,7 +12,7 @@ export interface CityInput {
   /** Every regular file in the commit. */
   entries: readonly SourceEntry[];
   treeTruncated: boolean;
-  /** Contents of the files that were read. */
+  /** Contents of the files that were read, without a byte order mark: TextDecoder drops it. */
   sources: ReadonlyMap<string, string>;
   /** Commits touching each path. */
   changes: ReadonlyMap<string, number>;
@@ -46,10 +46,7 @@ export function selectSources<T extends SourceEntry>(entries: readonly T[], chan
 }
 
 function countLines(source: string): number {
-  if (source === '') return 0;
-  let lines = source.endsWith('\n') ? 0 : 1;
-  for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) lines += 1;
-  return lines;
+  return source.split('\n').length - (source === '' || source.endsWith('\n') ? 1 : 0);
 }
 
 export function assembleCity(input: CityInput): CitySnapshot {

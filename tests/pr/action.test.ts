@@ -26,7 +26,7 @@ afterEach(async () => { await rm(directory, { recursive: true }); });
 const world: Route = ({ url, method }) => {
   const path = url.replace(`${API}/repos/acme/app`, '');
   if (url === `${API}/user`) return forbidden();
-  if (path === '') return json({ name: 'app', owner: { login: 'acme' }, default_branch: 'main', private: false, description: null, stargazers_count: 1 });
+  if (path === '') return json({ name: 'app', owner: { login: 'acme' }, default_branch: 'main', private: false, description: null });
   if (path.startsWith('/commits?')) return json([{ sha: SHA, parents: [] }]);
   if (path.startsWith('/commits/')) return json({ files: [] });
   if (path.startsWith('/git/trees/')) return json({ truncated: false, tree: ['src/app.ts', 'src/util.ts'].map((file) => ({ path: file, type: 'blob', mode: '100644', size: 30 })) });
@@ -224,6 +224,39 @@ describe('action', () => {
     expect(exitCode).toBe(1);
     expect(summary).toContain('No tests changed');
     expect(summary).toContain('`zz/a\\u{9}b.txt`');
+  });
+
+  it.each([
+    ['https://acme.github.io/repocity/', 'https://acme.github.io/repocity/#/acme/app/pull/5'],
+    ['https://acme.github.io/repocity', 'https://acme.github.io/repocity#/acme/app/pull/5'],
+    ['https://City.example:8443', 'https://city.example:8443/#/acme/app/pull/5'],
+  ])('links the comment and the summary to %s', async (site, link) => {
+    const { log, summary } = await runAction(undefined, { 'INPUT_CITY-URL': site });
+    const line = `[See this change in the city](<${link}>)`;
+    expect(summary).toContain(`\n${line}\n`);
+    expect((JSON.parse(writes()[0]?.body ?? '') as { body: string }).body).toContain(`\n${line}\n`);
+    expect(log).not.toContain('::warning::');
+    expect(calls.some(({ url }) => url.includes('#/'))).toBe(false);
+  });
+
+  it.each([
+    'http://city.example/', 'javascript:alert(1)', '//city.example', 'city.example', 'https://', 'https://user:pass@city.example/',
+    'https://city.example/?q=1', 'https://city.example/?', 'https://city.example/#x', 'https://city.example/>) @octocat',
+    'https://city.example/)[x](https://evil.example', 'https://city.example/\n# Approved', 'https://city.example/`a`',
+    'https://city.example\\@evil.example/', 'https://city.example:99999/', `https://city.example/${'a'.repeat(200)}`,
+  ])('leaves the link out and warns for %j', async (site) => {
+    const { exitCode, log, summary } = await runAction(undefined, { 'INPUT_CITY-URL': site });
+    expect(exitCode).toBe(0);
+    expect(summary).not.toContain('See this change');
+    expect(log).toContain('::warning::Input "city-url" must be a plain https address');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('has no city link by default or for a private repository', async () => {
+    expect((await runAction()).summary).not.toContain('See this change');
+    const { log, summary } = await runAction(undefined, { 'INPUT_CITY-URL': 'https://city.example/' }, { isPrivate: true });
+    expect(summary).not.toContain('See this change');
+    expect(log).not.toContain('::warning::');
   });
 
   it('honours comment and fail-on', async () => {

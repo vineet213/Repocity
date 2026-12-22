@@ -1,11 +1,12 @@
 import { isRepoPath } from './files.ts';
 import { isCount, isObject, type JsonObject } from './json.ts';
 import { isCommitSha, isRepoRef } from './parseInput.ts';
-import { RepoCityError, type CitySnapshot, type Coverage, type DependencyEdge, type FileNode, type RepoMeta } from './types.ts';
+import {
+  MAX_EXPORT_LENGTH, MAX_EXPORTS, RepoCityError, type CitySnapshot, type Coverage, type DependencyEdge, type FileNode, type RepoMeta,
+} from './types.ts';
 
 const MAX_FILES = 5000;
 const MAX_EDGES = 200_000;
-const MAX_EXPORTS = 40;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 function fail(where: string): never {
@@ -55,7 +56,6 @@ function readMeta(value: unknown): RepoMeta {
     description: meta['description'] === null ? null : text(meta['description'], 1000, 'meta.description'),
     defaultBranch: text(meta['defaultBranch'], 255, 'meta.defaultBranch'),
     commitSha,
-    stars: meta['stars'] === null ? null : count(meta['stars'], 'meta.stars'),
     source,
     fetchedAt,
   };
@@ -71,7 +71,7 @@ function readFile(value: unknown, index: number): FileNode {
     changes: count(file['changes'], `${where}.changes`),
     lines: file['lines'] === null ? null : count(file['lines'], `${where}.lines`),
     ...(file['addedOn'] === undefined ? {} : { addedOn: calendarDay(file['addedOn'], `${where}.addedOn`) }),
-    exports: list(file['exports'], MAX_EXPORTS, `${where}.exports`).map((name) => text(name, 100, `${where}.exports`)),
+    exports: list(file['exports'], MAX_EXPORTS, `${where}.exports`).map((name) => text(name, MAX_EXPORT_LENGTH, `${where}.exports`)),
   };
 }
 

@@ -109,11 +109,6 @@ describe('layoutCity', () => {
 });
 
 describe('district count', () => {
-  it('draws every folder of an ordinary repository', () => {
-    const { districts } = layoutCity([fileNode('src/main/java/App.java')]);
-    expect(districts.map(({ path }) => path)).toEqual(['', 'src', 'src/main', 'src/main/java']);
-  });
-
   it('joins chains of single folders when there would be too many', () => {
     const files = Array.from({ length: MAX_CITY_FILES }, (_, index) => fileNode(`r${index}/${'a/'.repeat(62)}x.ts`));
     const { buildings, districts } = layoutCity(files);

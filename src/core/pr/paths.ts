@@ -1,4 +1,4 @@
-import { baseName } from '../files.ts';
+import { baseName, extensionOf } from '../files.ts';
 import { isLockfile } from './dependencies.ts';
 
 // Separate from core/files.ts on purpose: a wrong guess there only affects how the city is sampled, drawn or toured, but here it would hide lines from review.
@@ -13,12 +13,6 @@ function directories(path: string): string[] {
   return path.split('/').slice(0, -1);
 }
 
-function extension(path: string): string {
-  const name = baseName(path);
-  const dot = name.lastIndexOf('.');
-  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
-}
-
 const SOURCE_EXTENSIONS = new Set([
   'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'astro',
   'py', 'go', 'rs', 'rb', 'java', 'kt', 'scala', 'groovy', 'cs', 'fs', 'php', 'swift', 'm', 'mm',
@@ -29,7 +23,7 @@ const SOURCE_EXTENSIONS = new Set([
 const INLINE_TEST_EXTENSIONS = new Set(['rs', 'zig']);
 
 export function hasInlineTests(path: string): boolean {
-  return INLINE_TEST_EXTENSIONS.has(extension(path));
+  return INLINE_TEST_EXTENSIONS.has(extensionOf(path));
 }
 
 const TEST_DIRECTORY = /^(tests?|__tests__|__mocks__|__fixtures__|specs?|e2e|testing|testdata|cypress|playwright|androidTest|.*[.-]tests?)$/i;
@@ -46,7 +40,7 @@ const TEST_NAME = [
   /^conftest\.py$/,
 ];
 
-export function isTestPath(path: string): boolean {
+function isTestPath(path: string): boolean {
   return directories(path).some((dir) => TEST_DIRECTORY.test(dir) || TEST_TARGET.test(dir)) ||
     TEST_NAME.some((pattern) => pattern.test(baseName(path)));
 }
@@ -74,7 +68,7 @@ const DOCS_NAME = /^(readme|license|licence|copying|notice|changelog|changes|aut
 
 function isDocs(path: string): boolean {
   const [top] = directories(path);
-  return top === 'docs' || top === 'doc' || DOCS_EXTENSIONS.has(extension(path)) || DOCS_NAME.test(baseName(path));
+  return top === 'docs' || top === 'doc' || DOCS_EXTENSIONS.has(extensionOf(path)) || DOCS_NAME.test(baseName(path));
 }
 
 const SUPPORT_DIRECTORY = /^(examples?|samples?|demos?|benchmarks?|\..+)$/i;
@@ -91,14 +85,14 @@ const GENERATOR_INPUT_EXTENSIONS = new Set([
 export function canProduceOutput(path: string, kind: FileKind): boolean {
   // Editor, CI and hook settings do not feed a build.
   if (directories(path).some((dir) => dir.startsWith('.'))) return false;
-  return kind === 'source' || kind === 'support' || (kind === 'other' && GENERATOR_INPUT_EXTENSIONS.has(extension(path)));
+  return kind === 'source' || kind === 'support' || (kind === 'other' && GENERATOR_INPUT_EXTENSIONS.has(extensionOf(path)));
 }
 
 export function kindOf(path: string): FileKind {
   if (isLockfile(path) || isVendored(path) || isBuildOutput(path) || isSnapshot(path)) return 'derived';
   if (isTestPath(path)) return 'test';
   if (isDocs(path)) return 'docs';
-  if (!SOURCE_EXTENSIONS.has(extension(path))) return 'other';
+  if (!SOURCE_EXTENSIONS.has(extensionOf(path))) return 'other';
   const parents = directories(path);
   const supporting = SUPPORT_NAME.test(baseName(path)) || SUPPORT_TOP_DIRECTORY.test(parents[0] ?? '') ||
     parents.some((dir) => SUPPORT_DIRECTORY.test(dir));
