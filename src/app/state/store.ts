@@ -95,13 +95,18 @@ export const useApp = create<AppState>()((set, get) => ({
     set({ selected: path, tour: null, panel: 'file', isIntroduced: true, ...(isStep ? { trail: [...trail, { panel, tour, selected }].slice(-MAX_TRAIL) } : {}) });
   },
 
-  openPanel: (panel) => set({ panel, tour: null, isIntroduced: true, ...(panel === 'pull' || panel === 'replay' ? { selected: null, trail: [] } : {}) }),
+  openPanel: (panel) => {
+    set({ panel, tour: null, isIntroduced: true, ...(panel === 'pull' || panel === 'replay' ? { selected: null, trail: [] } : {}) });
+    if (panel === 'replay') get().moveView('home');
+  },
 
   closePanel: () => {
-    const { panel, pull, selected } = get();
+    const { panel, pull, selected, tour } = get();
     if (panel === 'file') set({ selected: null, trail: [], panel: pull ? 'pull' : null });
     else if (selected) set({ panel: 'file', tour: null });
     else set({ panel: null, tour: null });
+    // The tour moved the camera, so it also brings it back.
+    if (tour) get().moveView('home');
   },
 
   goBack: () => {

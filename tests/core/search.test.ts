@@ -22,6 +22,21 @@ describe('searchRepositories', () => {
     expect(url.searchParams.getAll('per_page')).toEqual(['8']);
   });
 
+  it('looks through one account for owner/part, and tries a rare word as an account', async () => {
+    const asked: string[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const query = new URL(String(input)).searchParams.get('q') ?? '';
+      asked.push(query);
+      if (query.includes('user:nobody')) return new Response('{}', { status: 422 });
+      return new Response(JSON.stringify({ items: query.startsWith('user:') ? [item('octo', 'octo'), item('octo', 'app')] : [item('octo', 'octo')] }));
+    });
+    expect((await searchRepositories('octo', { fetch })).map(({ name }) => name)).toEqual(['octo', 'app']);
+    expect(await searchRepositories('nobody', { fetch })).toHaveLength(1);
+    asked.length = 0;
+    await searchRepositories('octo/ap', { fetch });
+    expect(asked).toEqual(['ap user:octo is:public']);
+  });
+
   it('asks nothing for blank text, and reports limits and odd answers', async () => {
     const fetch = answering({});
     expect(await searchRepositories('  ', { fetch })).toEqual([]);

@@ -2,22 +2,26 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEven
 import type { FoundRepository } from '../../core/github/search.ts';
 import { showInvisible } from '../../core/pr/invisible.ts';
 import { formatCount } from '../lib/format.ts';
+import { parseAddress } from '../lib/route.ts';
 import { useIsWide } from '../lib/useMediaQuery.ts';
 import { openAddress } from '../state/loader.ts';
-import { isSearch, useRepositorySearch, type SearchState } from './useRepositorySearch.ts';
+import { useRepositorySearch, type SearchState } from './useRepositorySearch.ts';
 
 /** Opens an address, or searches GitHub for anything that is not one. */
 export function AddressForm() {
   const [text, setText] = useState('');
   const [isInvalid, setIsInvalid] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  /** Null until someone points at a result. */
+  const [picked, setPicked] = useState<number | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const isWide = useIsWide();
   const search = useRepositorySearch(text);
   const found = search.status === 'done' ? search.found : [];
   const showsResults = isOpen && search.status !== 'off';
+  // Enter opens a complete address as typed. For anything else it takes the best match.
+  const active = picked ?? (parseAddress(text.trim()) ? -1 : 0);
 
   useEffect(() => {
     const closeOutside = (event: PointerEvent): void => {
@@ -40,12 +44,9 @@ export function AddressForm() {
     event.preventDefault();
     const address = text.trim();
     if (!address) return;
-    if (!isSearch(address)) {
-      open(address);
-      return;
-    }
     const choice = found[active];
     if (choice) open(`${choice.owner}/${choice.name}`);
+    else if (search.status === 'off' || active === -1) open(address);
     else setIsOpen(true);
   };
 
@@ -53,7 +54,7 @@ export function AddressForm() {
     if (!showsResults) return;
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (event.key === 'Escape') setIsOpen(false);
-    else if (step !== 0 && found.length > 0) setActive((active + step + found.length) % found.length);
+    else if (step !== 0 && found.length > 0) setPicked(active < 0 && step < 0 ? found.length - 1 : (active + step + found.length) % found.length);
     else return;
     event.preventDefault();
   };
@@ -68,7 +69,7 @@ export function AddressForm() {
         aria-expanded={showsResults}
         aria-controls={`${id}-results`}
         aria-autocomplete="list"
-        aria-activedescendant={showsResults && found.length > 0 ? `${id}-${active}` : undefined}
+        aria-activedescendant={showsResults && found[active] ? `${id}-${active}` : undefined}
         enterKeyHint="go"
         autoComplete="off"
         autoCapitalize="none"
@@ -78,7 +79,7 @@ export function AddressForm() {
         aria-invalid={isInvalid}
         aria-describedby={isInvalid ? `${id}-problem` : undefined}
         value={text}
-        onChange={(event) => { setText(event.target.value); setIsInvalid(false); setIsOpen(true); setActive(0); }}
+        onChange={(event) => { setText(event.target.value); setIsInvalid(false); setIsOpen(true); setPicked(null); }}
         onFocus={() => setIsOpen(true)}
         onKeyDown={onKeyDown}
       />
@@ -94,7 +95,7 @@ export function AddressForm() {
                 id={`${id}-${index}`}
                 repository={repository}
                 isActive={index === active}
-                onPoint={() => setActive(index)}
+                onPoint={() => setPicked(index)}
                 onPick={() => open(`${repository.owner}/${repository.name}`)}
               />
             ))}
