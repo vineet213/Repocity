@@ -1,5 +1,5 @@
 name: RepoCity pull request report
-description: 'Comments on what a pull request touches, which files depend on it, and what may need a closer look. Never checks out or runs pull request code.'
+description: 'Comments on what a pull request touches, which files depend on it, and what may need a closer look.'
 author: RepoCity contributors
 branding:
   icon: map

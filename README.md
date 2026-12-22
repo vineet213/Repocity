@@ -42,7 +42,7 @@ jobs:
   report:
     runs-on: ubuntu-latest
     steps:
-      - uses: vineet213/Repocity@v0.1.0
+      - uses: vineet213/Repocity@v0.2.0
         with:
           city-url: https://vineet213.github.io/Repocity/
 ```
