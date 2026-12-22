@@ -47,7 +47,7 @@ jobs:
           city-url: https://vineet213.github.io/Repocity/
 ```
 
-It never checks out or runs pull request code. It works on public repositories. Read [SECURITY.md](SECURITY.md) before using it with `pull_request_target`.
+It never checks out or runs pull request code. It works on public repositories. Pull requests from forks get the report in the job summary, because GitHub gives them a read-only token.
 
 ## Add a badge to your README
 
