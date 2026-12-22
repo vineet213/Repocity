@@ -640,3 +640,15 @@ for (const [hour, time] of [['day', '0.5'], ['dusk', '0.7'], ['night', '1']] as 
     await check('failed load');
   });
 }
+
+test('keeps the cards on the left apart in a short window', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Phones have no cards on the left.');
+  await page.setViewportSize({ width: 1024, height: 540 });
+  await page.goto('./');
+  await page.getByText('Shapes and sources').click();
+  const place = await page.locator('.place').boundingBox();
+  const key = await page.getByRole('complementary', { name: 'Map key' }).boundingBox();
+  if (!place || !key) throw new Error('A card is missing');
+  expect(place.y + place.height).toBeLessThan(key.y);
+  expect(key.y + key.height).toBeLessThanOrEqual(540);
+});

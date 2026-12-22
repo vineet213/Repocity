@@ -59,8 +59,8 @@ export function App() {
           {city && <NamePlate city={city} pull={pull} />}
           {!isWide && introduction}
           <LoadStatus />
+          {city && isWide && <aside className="key-card" data-covers-signs aria-label="Map key">{introduction}<MapKeyCard city={city} pull={pull} /></aside>}
         </div>
-        {city && <aside className="key-card" data-covers-signs aria-label="Map key">{isWide && introduction}<MapKeyCard city={city} pull={pull} /></aside>}
         {city && !isWide && (
           <div className="corner-card" data-covers-signs>
             <TimeDial />

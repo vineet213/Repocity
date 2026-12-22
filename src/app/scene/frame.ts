@@ -7,14 +7,18 @@ const SHORT_STAGE = 400;
 const NAME_PLATE_HEIGHT = 56;
 const PLACE_DETAILS_HEIGHT = 48;
 const INTRODUCTION_HEIGHT = 76;
-/** The cards on the left cover part of the city's corner at most, so only part of their width is kept free. */
-const LEFT_CARDS = 180;
+/** The cards on the left and their margins. Must match .left-column in styles/base.css. */
+const LEFT_CARDS = 344;
 
 export interface Frame { left: number; right: number; top: number; bottom: number }
 
 /** Edges of the stage to keep the main subject away from, in pixels. */
 export function frameFor(size: { width: number; height: number }, insets: Insets, isIntroduced: boolean): Frame {
-  if (size.width >= WIDE) return { left: LEFT_CARDS, right: insets.right, top: 0, bottom: insets.bottom };
+  if (size.width >= WIDE) {
+    // Next to an open panel, a small window has no room to keep clear of the cards as well.
+    const isCramped = insets.right > 0 && size.width < 1200;
+    return { left: isCramped ? LEFT_CARDS / 2 : LEFT_CARDS, right: insets.right, top: 0, bottom: insets.bottom };
+  }
   const hasSheet = insets.bottom > 0;
   // A phone held sideways: the city goes beside the cards instead of below them.
   if (size.height < SHORT_STAGE && !hasSheet) return { left: size.width / 4, right: 56, top: 8, bottom: 8 };
