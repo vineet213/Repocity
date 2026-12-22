@@ -95,6 +95,8 @@ test('shows what a pull request touches', async ({ page }) => {
   await expect(panel).toBeVisible();
   await expect(page).toHaveURL(/#\/acme\/widgets\/pull\/12$/);
   await expect(panel.getByRole('heading', { name: 'Impacted files 2' })).toBeVisible();
+  // Colours show the change here, not how often files changed.
+  await expect(page.getByText(/Redder means/)).toHaveCount(0);
   await expect(panel.getByRole('list', { name: 'Impacted files at distance 1' })).toContainText('src/widget.ts');
   await expect(panel.getByRole('list', { name: 'Impacted files at distance 2' })).toContainText('src/index.ts');
   await expect(panel.getByRole('list', { name: 'Changed files in the city' })).toContainText('src/units.ts');
