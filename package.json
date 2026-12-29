@@ -23,7 +23,7 @@
     "benchmark": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
-    "@fontsource/overpass": "^5.3.1",
+    "@fontsource/overpass": "^6.0.0",
     "@fontsource/overpass-mono": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "react": "^19.3.1",
